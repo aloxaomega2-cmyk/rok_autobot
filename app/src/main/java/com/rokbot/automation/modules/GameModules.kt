@@ -163,7 +163,8 @@ class GameModuleExecutor(
             }
             if (!hasTrainButton) {
                 a11y.pressBack()
-                return TaskOutcome.RetryLater(120_000L, "В окне обучения не найдена кнопка «Обучить»")
+                delay(250L)
+                continue
             }
 
             if (!a11y.humanTap(1715f, 885f)) {
