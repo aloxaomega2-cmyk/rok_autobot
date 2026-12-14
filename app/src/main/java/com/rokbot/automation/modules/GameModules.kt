@@ -294,29 +294,31 @@ class GameModuleExecutor(
             a11y.humanTap(gatherBtn.centerX, gatherBtn.centerY)
             delay(850L)
 
-            val troopFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна отряда")
-            try {
-                val newTroop = vision.findTemplate(troopFrame, "btn_new_troop", 0.78)
-                if (!newTroop.found) {
-                    a11y.pressBack()
-                    return TaskOutcome.RetryLater(120_000L, "Нет свободных маршей/командиров")
-                }
-                a11y.humanTap(newTroop.centerX, newTroop.centerY)
-                delay(750L)
+            val troopFrame = capture.captureSingleFrame()
+                ?: return TaskOutcome.RetryLater(60_000L, "Нет окна выбора отряда")
+            val isNewTroopScreen = try {
+                vision.hasText(troopFrame, Rect(780, 20, 1620, 125), "Новые войска")
             } finally {
                 troopFrame.recycle()
             }
+            if (!isNewTroopScreen) {
+                a11y.pressBack()
+                return TaskOutcome.RetryLater(120_000L, "Не открылось окно «Новые войска»")
+            }
 
-            val marchFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна марша")
+            val marchFrame = capture.captureSingleFrame()
+                ?: return TaskOutcome.RetryLater(60_000L, "Нет окна отправки марша")
             try {
-                val marchBtn = vision.findTemplate(marchFrame, "btn_march_send", 0.78)
-                if (marchBtn.found) {
-                    a11y.humanTap(marchBtn.centerX, marchBtn.centerY)
+                val marchRoi = Rect(1450, 870, 1850, 1010)
+                if (vision.hasText(marchFrame, marchRoi, "НА МАРШ")) {
+                    if (!a11y.humanTap(1630f, 950f)) {
+                        return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «На марш»")
+                    }
                     onLog("Отправлен сбор: ${resType.ruLabel} (ур.${config.targetTileLevel})")
                     return TaskOutcome.Success
-                } else {
-                    a11y.pressBack()
                 }
+                a11y.pressBack()
+                return TaskOutcome.RetryLater(60_000L, "Кнопка «На марш» не найдена")
             } finally {
                 marchFrame.recycle()
             }
