@@ -241,6 +241,10 @@ class GameModuleExecutor(
             mapFrame.recycle()
         }
 
+        if (hasFreeMarch == null) {
+            onLog("Не удалось прочитать счётчик маршей — фарм не запускаю")
+            return TaskOutcome.RetryLater(60_000L, "Не удалось распознать количество маршей")
+        }
         if (!hasFreeMarch) {
             onLog("Все марши заняты — пропуск фарма")
             return TaskOutcome.RetryLater(120_000L, "Марши заполнены")
@@ -556,11 +560,13 @@ class GameModuleExecutor(
         }
     }
 
-    private fun parseHasFreeMarch(text: String): Boolean {
-        val parts = text.split("/")
-        if (parts.size != 2) return true
-        val used = parts[0].trim().toIntOrNull() ?: return true
-        val max = parts[1].trim().toIntOrNull() ?: return true
+    private fun parseHasFreeMarch(text: String): Boolean? {
+        val normalized = text.replace(" ", "").replace("|", "/")
+        val parts = normalized.split("/")
+        if (parts.size != 2) return null
+        val used = parts[0].filter(Char::isDigit).toIntOrNull() ?: return null
+        val max = parts[1].filter(Char::isDigit).toIntOrNull() ?: return null
+        if (max <= 0 || used < 0 || used > max) return null
         return used < max
     }
 }
