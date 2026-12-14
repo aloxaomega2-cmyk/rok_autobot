@@ -43,14 +43,6 @@ enum class AcademyBranch(val ruLabel: String) {
     MILITARY("Военная")
 }
 
-enum class TroopTier(val label: String, val tierIndex: Int) {
-    T1("T1", 1),
-    T2("T2", 2),
-    T3("T3", 3),
-    T4("T4", 4),
-    T5("T5", 5)
-}
-
 data class AccountConfig(
     val accountId: AccountId,
     val enabledModules: Set<ModuleType> = setOf(
@@ -69,7 +61,6 @@ data class AccountConfig(
     ),
     val targetTileLevel: Int = 6,
     val academyBranch: AcademyBranch = AcademyBranch.ECONOMIC,
-    val troopTier: TroopTier = TroopTier.T4,
     val moduleIntervalsSec: Map<ModuleType, Long> = ModuleType.entries.associateWith { it.defaultIntervalSec }
 )
 
