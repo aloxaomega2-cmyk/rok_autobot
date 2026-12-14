@@ -325,70 +325,120 @@ class GameModuleExecutor(
     }
 
     private suspend fun runAcademyResearch(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
-        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        val a11y = BotAccessibilityService.getInstance()
+            ?: return TaskOutcome.FatalError("Нет Accessibility")
         ensureInCity(a11y)
 
-        val cityFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра")
+        val cityFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра города")
         val academy = try {
             vision.findTemplate(cityFrame, "building_academy", 0.78)
         } finally {
             cityFrame.recycle()
         }
-        if (!academy.found) return TaskOutcome.LostState("Академия не найдена в городе")
+        if (!academy.found) return TaskOutcome.RetryLater(120_000L, "Академия не найдена")
 
-        a11y.humanTap(academy.centerX, academy.centerY)
-        delay(650L)
-        a11y.humanTap(academy.centerX + 90f, academy.centerY - 40f)
+        if (!a11y.humanTap(academy.centerX, academy.centerY)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось открыть Академию")
+        }
+        delay(700L)
+        // Open the building action panel using the same relative control used by the
+        // supplied city screenshot, then capture a fresh frame before inspecting it.
+        if (!a11y.humanTap(academy.centerX + 90f, academy.centerY - 40f)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось открыть окно Академии")
+        }
         delay(900L)
 
-        val acadFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра Академии")
-        val isBusy = try {
-            if (!vision.hasText(acadFrame, ROI_ACADEMY_TITLE, "Академия") &&
-                !vision.findTemplate(acadFrame, "tab_economy", 0.75).found
-            ) {
+        val academyFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет окна Академии")
+        val selectedTab = try {
+            val titleFound = vision.hasText(academyFrame, ROI_ACADEMY_TITLE, "Академия") ||
+                vision.findTemplate(academyFrame, "tab_economy", 0.75).found ||
+                vision.findTemplate(academyFrame, "tab_military", 0.75).found
+            if (!titleFound) {
                 return TaskOutcome.LostState("Не открылось окно Академии")
             }
-            val tabKey = if (config.academyBranch == AcademyBranch.ECONOMIC) "tab_economy" else "tab_military"
-            vision.findTemplate(acadFrame, tabKey, 0.78).let {
-                if (it.found) {
-                    a11y.humanTap(it.centerX, it.centerY)
-                    delay(500L)
-                }
+            val tabKey = if (config.academyBranch == AcademyBranch.ECONOMIC) {
+                "tab_economy"
+            } else {
+                "tab_military"
             }
-            vision.findTemplate(acadFrame, "icon_research_in_progress", 0.80).found
+            vision.findTemplate(academyFrame, tabKey, 0.78)
         } finally {
-            acadFrame.recycle()
+            academyFrame.recycle()
         }
 
+        if (!selectedTab.found) {
+            return TaskOutcome.RetryLater(120_000L, "Не найдена вкладка выбранной ветки Академии")
+        }
+        if (!a11y.humanTap(selectedTab.centerX, selectedTab.centerY)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось выбрать ветку Академии")
+        }
+        delay(600L)
+
+        val statusFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра состояния Академии")
+        val isBusy = try {
+            vision.findTemplate(statusFrame, "icon_research_in_progress", 0.80).found
+        } finally {
+            statusFrame.recycle()
+        }
         if (isBusy) {
             a11y.pressBack()
             onLog("Академия уже изучает технологию")
             return TaskOutcome.Success
         }
 
-        val techFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет дерева технологий")
-        try {
-            val available = vision.findTemplate(techFrame, "node_tech_available", 0.80)
-            if (available.found) {
-                a11y.humanTap(available.centerX, available.centerY)
-                delay(600L)
-                val confirmFrame = capture.captureSingleFrame()
-                try {
-                    val startBtn = confirmFrame?.let { vision.findTemplate(it, "btn_research_start", 0.80) }
-                    if (startBtn != null && startBtn.found) {
-                        a11y.humanTap(startBtn.centerX, startBtn.centerY)
-                        delay(500L)
-                        onLog("Запущено изучение (${config.academyBranch.ruLabel})")
-                    }
-                } finally {
-                    confirmFrame?.recycle()
-                }
-            }
+        val techFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет дерева технологий")
+        val available = try {
+            vision.findTemplate(techFrame, "node_tech_available", 0.80)
         } finally {
             techFrame.recycle()
         }
+        if (!available.found) {
+            return TaskOutcome.RetryLater(
+                180_000L,
+                "Не найден доступный узел технологии; исследование не запускалось"
+            )
+        }
+        if (!a11y.humanTap(available.centerX, available.centerY)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось выбрать технологию")
+        }
+        delay(650L)
+
+        val confirmFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет окна запуска исследования")
+        val startBtn = try {
+            vision.findTemplate(confirmFrame, "btn_research_start", 0.80)
+        } finally {
+            confirmFrame.recycle()
+        }
+        if (!startBtn.found) {
+            return TaskOutcome.RetryLater(120_000L, "Кнопка «Изучить» не найдена")
+        }
+        if (!a11y.humanTap(startBtn.centerX, startBtn.centerY)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Изучить»")
+        }
+        delay(700L)
+
+        val verifyFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Исследование запущено, но экран не удалось проверить")
+        val started = try {
+            vision.findTemplate(verifyFrame, "icon_research_in_progress", 0.78).found ||
+                vision.hasText(verifyFrame, ROI_ACADEMY_TITLE, "Осталось")
+        } finally {
+            verifyFrame.recycle()
+        }
+        if (!started) {
+            return TaskOutcome.RetryLater(
+                120_000L,
+                "Нажатие «Изучить» выполнено, но запуск исследования не подтверждён"
+            )
+        }
 
         a11y.pressBack()
+        onLog("Запущено исследование: ${config.academyBranch.ruLabel}")
         return TaskOutcome.Success
     }
 
