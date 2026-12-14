@@ -550,9 +550,8 @@ class GameModuleExecutor(
 
         val scoutFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна разведки")
         val enabled = try {
-            if (!vision.hasText(scoutFrame, Rect(560, 370, 965, 445), "Автоисследование")) {
-                return TaskOutcome.LostState("Не подтверждено меню автоисследования разведчиков")
-            }
+            // The debug crosshair can obscure this label, so identify the
+            // toggle from its left/right track brightness instead of OCR.
             isAutoExploreEnabled(scoutFrame)
         } finally {
             scoutFrame.recycle()
@@ -587,8 +586,7 @@ class GameModuleExecutor(
         val verifyFrame = capture.captureSingleFrame()
             ?: return TaskOutcome.RetryLater(60_000L, "Не удалось проверить автоисследование")
         val isNowEnabled = try {
-            vision.hasText(verifyFrame, Rect(560, 370, 965, 445), "Автоисследование") &&
-                isAutoExploreEnabled(verifyFrame) == true
+            isAutoExploreEnabled(verifyFrame) == true
         } finally {
             verifyFrame.recycle()
         }
