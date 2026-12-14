@@ -25,12 +25,8 @@ class PopupWatchdog(
         private const val LOADING_TIMEOUT_MS = 45_000L
         private val ROI_CENTER_DIALOG = Rect(650, 260, 1750, 820)
         private val ROI_LOADING_BOTTOM = Rect(800, 880, 1600, 1060)
-        private val POPUP_CLOSE_TEMPLATES = listOf(
-            "btn_close_x_gold",
-            "btn_close_x_white",
-            "btn_close_x_dark",
-            "btn_claim_reward"
-        )
+        // Popup handling is intentionally disabled until matching screenshots are supplied.
+        private val POPUP_CLOSE_TEMPLATES = emptyList<String>()
     }
 
     private var loadingDetectedAtMs: Long = 0L
@@ -63,8 +59,7 @@ class PopupWatchdog(
                     return if (ok) WatchdogResult.AppRelaunched else WatchdogResult.Failed("Сетевой сбой при перезапуске")
                 }
 
-                val isLoading = vision.findTemplate(frame, "indicator_loading_screen", 0.78).found ||
-                    vision.hasText(frame, ROI_LOADING_BOTTOM, "Загрузка")
+                val isLoading = vision.hasText(frame, ROI_LOADING_BOTTOM, "Загрузка")
                 if (isLoading) {
                     val now = SystemClock.elapsedRealtime()
                     if (loadingDetectedAtMs == 0L) loadingDetectedAtMs = now
