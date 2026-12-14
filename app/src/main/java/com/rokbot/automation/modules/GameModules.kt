@@ -382,8 +382,11 @@ class GameModuleExecutor(
         // Technology cards differ across branches and account progress. Probe the
         // visible node positions and accept only a node whose details expose the
         // actual blue «ИЗУЧИТЬ» action. This avoids a brittle one-technology template.
-        val nodeXs = listOf(520f, 900f, 1350f, 1780f, 2110f)
-        val nodeYs = listOf(360f, 610f, 860f)
+        // Coordinates follow the staggered branches visible in both supplied
+        // academy screenshots: one root, two second-column nodes, then three
+        // vertically stacked nodes in each later column.
+        val nodeXs = listOf(520f, 1020f, 1500f, 1800f, 2300f)
+        val nodeYs = listOf(320f, 450f, 570f, 700f, 830f)
         var startBtn: MatchResult? = null
 
         scan@ for (nodeY in nodeYs) {
