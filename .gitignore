@@ -1,0 +1,13 @@
+.gradle/
+.idea/
+*.iml
+local.properties
+app/build/
+build/
+.DS_Store
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+app/src/main/assets/tessdata/*.traineddata

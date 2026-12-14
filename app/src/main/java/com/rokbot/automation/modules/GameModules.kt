@@ -1,0 +1,522 @@
+package com.rokbot.automation.modules
+
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.SystemClock
+import com.rokbot.automation.core.guard.PopupWatchdog
+import com.rokbot.automation.core.input.BotAccessibilityService
+import com.rokbot.automation.core.model.*
+import com.rokbot.automation.core.vision.MatchResult
+import com.rokbot.automation.core.vision.ScreenCaptureManager
+import com.rokbot.automation.core.vision.VisionEngine
+import kotlinx.coroutines.delay
+
+class GameModuleExecutor(
+    private val capture: ScreenCaptureManager,
+    private val vision: VisionEngine,
+    private val watchdog: PopupWatchdog
+) {
+    companion object {
+        private val ROI_MARCH_COUNTER = Rect(2080, 190, 2320, 280)
+        private val ROI_ACADEMY_TITLE = Rect(820, 90, 1580, 190)
+        private val ROI_TRAINING_HEADER = Rect(780, 85, 1620, 185)
+        private val ROI_GATHER_BTN = Rect(1480, 740, 1950, 910)
+        private val ROI_LEFT_MENU_BUILD = Rect(40, 160, 560, 620)
+    }
+
+    suspend fun execute(
+        module: ModuleType,
+        config: AccountConfig,
+        rokPackage: String,
+        onLog: (String) -> Unit
+    ): TaskOutcome {
+        return when (module) {
+            ModuleType.BASE_HELP -> runBaseHelpAndCollect(onLog)
+            ModuleType.BUILDING -> runBuildingUpgrade(onLog)
+            ModuleType.TROOP_TRAINING -> runTroopTraining(config, onLog)
+            ModuleType.RESOURCE_GATHERING -> runResourceGathering(config, onLog)
+            ModuleType.ACADEMY_RESEARCH -> runAcademyResearch(config, onLog)
+            ModuleType.FOG_EXPLORATION -> runFogExploration(onLog)
+            ModuleType.SWITCH_ACCOUNT -> runAccountSwitch(config.accountId.opposite(), rokPackage, onLog)
+        }
+    }
+
+    private suspend fun runBaseHelpAndCollect(onLog: (String) -> Unit): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        ensureInCity(a11y)
+
+        val frame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Пустой кадр")
+        try {
+            val helpBtn = vision.findTemplate(frame, "btn_alliance_help", 0.78)
+            if (helpBtn.found) {
+                a11y.humanTap(helpBtn.centerX, helpBtn.centerY)
+                onLog("Нажата помощь альянса")
+            }
+            val bubbleKeys = listOf("bubble_food", "bubble_wood", "bubble_stone", "bubble_gold")
+            for (key in bubbleKeys) {
+                val res = vision.findTemplate(frame, key, 0.80)
+                if (res.found) {
+                    a11y.humanTap(res.centerX, res.centerY)
+                    delay(250L)
+                }
+            }
+        } finally {
+            frame.recycle()
+        }
+        return TaskOutcome.Success
+    }
+
+    private suspend fun runBuildingUpgrade(onLog: (String) -> Unit): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        ensureInCity(a11y)
+
+        a11y.humanTap(75f, 240f)
+        delay(800L)
+
+        val menuFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра")
+        val freeBuilder = try {
+            val tpl = vision.findTemplate(menuFrame, "icon_builder_idle", 0.80, ROI_LEFT_MENU_BUILD)
+            if (tpl.found) tpl else null
+        } finally {
+            menuFrame.recycle()
+        }
+
+        if (freeBuilder == null) {
+            onLog("Все строители заняты")
+            a11y.pressBack()
+            return TaskOutcome.Success
+        }
+
+        a11y.humanTap(freeBuilder.centerX, freeBuilder.centerY)
+        delay(1000L)
+
+        repeat(3) {
+            val f = capture.captureSingleFrame() ?: return@repeat
+            try {
+                val goBtn = vision.findTemplate(f, "btn_upgrade_go", 0.80)
+                if (goBtn.found) {
+                    a11y.humanTap(goBtn.centerX, goBtn.centerY)
+                    delay(900L)
+                    return@repeat
+                }
+                val buildBtn = vision.findTemplate(f, "btn_upgrade_confirm", 0.80)
+                if (buildBtn.found) {
+                    a11y.humanTap(buildBtn.centerX, buildBtn.centerY)
+                    delay(800L)
+                    tapAllianceHelpIfVisible(a11y)
+                    onLog("Запущено улучшение здания + запрос помощи")
+                    return TaskOutcome.Success
+                }
+            } finally {
+                f.recycle()
+            }
+        }
+        return TaskOutcome.LostState("Не удалось подтвердить стройку")
+    }
+
+    private suspend fun runTroopTraining(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        ensureInCity(a11y)
+
+        val barracksTemplates = listOf(
+            "building_barracks" to "Казарма",
+            "building_stables" to "Стойла",
+            "building_archery" to "Стрельбище",
+            "building_siege" to "Мастерская"
+        )
+
+        for ((tpl, title) in barracksTemplates) {
+            val cityFrame = capture.captureSingleFrame() ?: continue
+            val buildingMatch = try {
+                vision.findTemplate(cityFrame, tpl, 0.78)
+            } finally {
+                cityFrame.recycle()
+            }
+            if (!buildingMatch.found) continue
+
+            a11y.humanTap(buildingMatch.centerX, buildingMatch.centerY)
+            delay(700L)
+
+            val subFrame = capture.captureSingleFrame() ?: continue
+            val shouldTrain = try {
+                val header = vision.readTextInRoi(subFrame, ROI_TRAINING_HEADER)
+                if (header.contains("Госпиталь", ignoreCase = true) ||
+                    header.contains("Лечение", ignoreCase = true) ||
+                    vision.findTemplate(subFrame, "btn_speedup_hourglass", 0.82).found
+                ) {
+                    a11y.pressBack()
+                    false
+                } else {
+                    val trainIcon = vision.findTemplate(subFrame, "btn_open_training", 0.80)
+                    if (trainIcon.found) {
+                        a11y.humanTap(trainIcon.centerX, trainIcon.centerY)
+                        delay(700L)
+                        true
+                    } else false
+                }
+            } finally {
+                subFrame.recycle()
+            }
+
+            if (shouldTrain) {
+                val trainWindow = capture.captureSingleFrame() ?: continue
+                try {
+                    val isBusy = vision.findTemplate(trainWindow, "btn_speedup_green", 0.80).found
+                    if (!isBusy) {
+                        val tierTpl = "btn_tier_${config.troopTier.tierIndex}"
+                        val tierMatch = vision.findTemplate(trainWindow, tierTpl, 0.78)
+                        if (tierMatch.found) {
+                            a11y.humanTap(tierMatch.centerX, tierMatch.centerY)
+                            delay(350L)
+                        }
+                        val startTrain = vision.findTemplate(trainWindow, "btn_train_confirm", 0.80)
+                        if (startTrain.found) {
+                            a11y.humanTap(startTrain.centerX, startTrain.centerY)
+                            onLog("Обучение (${config.troopTier.label}): $title")
+                        }
+                    }
+                } finally {
+                    trainWindow.recycle()
+                }
+                a11y.pressBack()
+                delay(400L)
+            }
+        }
+        return TaskOutcome.Success
+    }
+
+    private suspend fun runResourceGathering(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        ensureOnWorldMap(a11y)
+
+        val mapFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра карты")
+        val hasFreeMarch = try {
+            val marchText = vision.readTextInRoi(mapFrame, ROI_MARCH_COUNTER, digitsOnly = true)
+            parseHasFreeMarch(marchText)
+        } finally {
+            mapFrame.recycle()
+        }
+
+        if (!hasFreeMarch) {
+            onLog("Все марши заняты — пропуск фарма")
+            return TaskOutcome.RetryLater(120_000L, "Марши заполнены")
+        }
+
+        a11y.humanTap(140f, 790f)
+        delay(750L)
+
+        for (resType in config.resourcePriority) {
+            val searchFrame = capture.captureSingleFrame() ?: break
+            val resMatch = try {
+                vision.findTemplate(searchFrame, resType.templateKey, 0.78)
+            } finally {
+                searchFrame.recycle()
+            }
+            if (!resMatch.found) continue
+
+            a11y.humanTap(resMatch.centerX, resMatch.centerY)
+            delay(350L)
+
+            val findBtnFrame = capture.captureSingleFrame() ?: continue
+            val searchClicked = try {
+                adjustTileLevelIfNeeded(a11y, findBtnFrame, config.targetTileLevel)
+                val searchBtn = vision.findTemplate(findBtnFrame, "btn_map_search_go", 0.80)
+                if (searchBtn.found) {
+                    a11y.humanTap(searchBtn.centerX, searchBtn.centerY)
+                    true
+                } else false
+            } finally {
+                findBtnFrame.recycle()
+            }
+
+            if (!searchClicked) continue
+            delay(1300L)
+
+            a11y.humanTap(1200f, 540f)
+            delay(700L)
+
+            val tileFrame = capture.captureSingleFrame() ?: continue
+            val gatherBtn = try {
+                val foundTpl = vision.findTemplate(tileFrame, "btn_gather_node", 0.78, ROI_GATHER_BTN)
+                if (foundTpl.found || vision.hasText(tileFrame, ROI_GATHER_BTN, "Сбор")) {
+                    foundTpl.takeIf { it.found } ?: MatchResult(true, 1715f, 825f, 0.9)
+                } else null
+            } finally {
+                tileFrame.recycle()
+            }
+
+            if (gatherBtn == null) {
+                a11y.humanTap(1200f, 200f)
+                delay(400L)
+                continue
+            }
+
+            a11y.humanTap(gatherBtn.centerX, gatherBtn.centerY)
+            delay(850L)
+
+            val troopFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна отряда")
+            try {
+                val newTroop = vision.findTemplate(troopFrame, "btn_new_troop", 0.78)
+                if (!newTroop.found) {
+                    a11y.pressBack()
+                    return TaskOutcome.RetryLater(120_000L, "Нет свободных маршей/командиров")
+                }
+                a11y.humanTap(newTroop.centerX, newTroop.centerY)
+                delay(750L)
+            } finally {
+                troopFrame.recycle()
+            }
+
+            val marchFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна марша")
+            try {
+                val marchBtn = vision.findTemplate(marchFrame, "btn_march_send", 0.78)
+                if (marchBtn.found) {
+                    a11y.humanTap(marchBtn.centerX, marchBtn.centerY)
+                    onLog("Отправлен сбор: ${resType.ruLabel} (ур.${config.targetTileLevel})")
+                    return TaskOutcome.Success
+                } else {
+                    a11y.pressBack()
+                }
+            } finally {
+                marchFrame.recycle()
+            }
+        }
+
+        return TaskOutcome.RetryLater(90_000L, "Не найдена свободная плитка")
+    }
+
+    private suspend fun runAcademyResearch(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        ensureInCity(a11y)
+
+        val cityFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра")
+        val academy = try {
+            vision.findTemplate(cityFrame, "building_academy", 0.78)
+        } finally {
+            cityFrame.recycle()
+        }
+        if (!academy.found) return TaskOutcome.LostState("Академия не найдена в городе")
+
+        a11y.humanTap(academy.centerX, academy.centerY)
+        delay(650L)
+        a11y.humanTap(academy.centerX + 90f, academy.centerY - 40f)
+        delay(900L)
+
+        val acadFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра Академии")
+        val isBusy = try {
+            if (!vision.hasText(acadFrame, ROI_ACADEMY_TITLE, "Академия") &&
+                !vision.findTemplate(acadFrame, "tab_economy", 0.75).found
+            ) {
+                return TaskOutcome.LostState("Не открылось окно Академии")
+            }
+            val tabKey = if (config.academyBranch == AcademyBranch.ECONOMIC) "tab_economy" else "tab_military"
+            vision.findTemplate(acadFrame, tabKey, 0.78).let {
+                if (it.found) {
+                    a11y.humanTap(it.centerX, it.centerY)
+                    delay(500L)
+                }
+            }
+            vision.findTemplate(acadFrame, "icon_research_in_progress", 0.80).found
+        } finally {
+            acadFrame.recycle()
+        }
+
+        if (isBusy) {
+            a11y.pressBack()
+            onLog("Академия уже изучает технологию")
+            return TaskOutcome.Success
+        }
+
+        val techFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет дерева технологий")
+        try {
+            val available = vision.findTemplate(techFrame, "node_tech_available", 0.80)
+            if (available.found) {
+                a11y.humanTap(available.centerX, available.centerY)
+                delay(600L)
+                val confirmFrame = capture.captureSingleFrame()
+                try {
+                    val startBtn = confirmFrame?.let { vision.findTemplate(it, "btn_research_start", 0.80) }
+                    if (startBtn != null && startBtn.found) {
+                        a11y.humanTap(startBtn.centerX, startBtn.centerY)
+                        delay(500L)
+                        tapAllianceHelpIfVisible(a11y)
+                        onLog("Запущено изучение (${config.academyBranch.ruLabel})")
+                    }
+                } finally {
+                    confirmFrame?.recycle()
+                }
+            }
+        } finally {
+            techFrame.recycle()
+        }
+
+        a11y.pressBack()
+        return TaskOutcome.Success
+    }
+
+    private suspend fun runFogExploration(onLog: (String) -> Unit): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        ensureInCity(a11y)
+
+        val cityFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра")
+        val camp = try {
+            vision.findTemplate(cityFrame, "building_scout_camp", 0.78)
+        } finally {
+            cityFrame.recycle()
+        }
+        if (!camp.found) return TaskOutcome.LostState("Лагерь разведчиков не найден")
+
+        a11y.humanTap(camp.centerX, camp.centerY)
+        delay(650L)
+        a11y.humanTap(camp.centerX + 80f, camp.centerY - 30f)
+        delay(900L)
+
+        val scoutFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна разведки")
+        try {
+            val exploreBtn = vision.findTemplate(scoutFrame, "btn_scout_explore", 0.80)
+            if (!exploreBtn.found) {
+                a11y.pressBack()
+                onLog("Свободных разведчиков нет")
+                return TaskOutcome.Success
+            }
+            a11y.humanTap(exploreBtn.centerX, exploreBtn.centerY)
+            delay(1300L)
+        } finally {
+            scoutFrame.recycle()
+        }
+
+        repeat(2) {
+            val f = capture.captureSingleFrame() ?: return@repeat
+            try {
+                val sendBtn = vision.findTemplate(f, "btn_scout_send", 0.80)
+                if (sendBtn.found) {
+                    a11y.humanTap(sendBtn.centerX, sendBtn.centerY)
+                    onLog("Разведчик отправлен исследовать туман")
+                    delay(500L)
+                    return TaskOutcome.Success
+                }
+            } finally {
+                f.recycle()
+            }
+        }
+        return TaskOutcome.Success
+    }
+
+    private suspend fun runAccountSwitch(
+        targetAccount: AccountId,
+        rokPackage: String,
+        onLog: (String) -> Unit
+    ): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        onLog("Переключение на ${targetAccount.displayName}...")
+
+        a11y.humanTap(95f, 85f)
+        delay(850L)
+
+        val profFrame = capture.captureSingleFrame() ?: return TaskOutcome.LostState("Нет экрана профиля")
+        try {
+            val settings = vision.findTemplate(profFrame, "btn_profile_settings", 0.78)
+            if (!settings.found) return TaskOutcome.LostState("Кнопка Настройки не найдена")
+            a11y.humanTap(settings.centerX, settings.centerY)
+        } finally {
+            profFrame.recycle()
+        }
+        delay(850L)
+
+        val setFrame = capture.captureSingleFrame() ?: return TaskOutcome.LostState("Нет экрана настроек")
+        try {
+            val chars = vision.findTemplate(setFrame, "btn_settings_characters", 0.78)
+            if (!chars.found) return TaskOutcome.LostState("Кнопка Персонажи не найдена")
+            a11y.humanTap(chars.centerX, chars.centerY)
+        } finally {
+            setFrame.recycle()
+        }
+        delay(1000L)
+
+        val slotY = if (targetAccount.slotIndex == 0) 420f else 620f
+        a11y.humanTap(950f, slotY)
+        delay(700L)
+
+        val confirmFrame = capture.captureSingleFrame()
+        try {
+            confirmFrame?.let {
+                val ok = vision.findTemplate(it, "btn_confirm_yes", 0.78)
+                if (ok.found) a11y.humanTap(ok.centerX, ok.centerY)
+            }
+        } finally {
+            confirmFrame?.recycle()
+        }
+
+        val startWait = SystemClock.elapsedRealtime()
+        while (SystemClock.elapsedRealtime() - startWait < 45_000L) {
+            delay(2500L)
+            if (a11y.refreshActivePackage() != rokPackage) continue
+            val f = capture.captureSingleFrame() ?: continue
+            val loaded = try {
+                vision.findTemplate(f, "btn_map_world", 0.78).found
+            } finally {
+                f.recycle()
+            }
+            if (loaded) {
+                onLog("Успешный вход в ${targetAccount.displayName}")
+                return TaskOutcome.Success
+            }
+        }
+        return TaskOutcome.LostState("Таймаут загрузки города при смене аккаунта")
+    }
+
+    private suspend fun ensureInCity(a11y: BotAccessibilityService) {
+        val f = capture.captureSingleFrame() ?: return
+        try {
+            if (vision.findTemplate(f, "btn_city_home", 0.78).found) {
+                a11y.humanTap(140f, 940f)
+                delay(1500L)
+            }
+        } finally {
+            f.recycle()
+        }
+    }
+
+    private suspend fun ensureOnWorldMap(a11y: BotAccessibilityService) {
+        val f = capture.captureSingleFrame() ?: return
+        try {
+            if (vision.findTemplate(f, "btn_map_world", 0.78).found) {
+                a11y.humanTap(140f, 940f)
+                delay(1600L)
+            }
+        } finally {
+            f.recycle()
+        }
+    }
+
+    private suspend fun tapAllianceHelpIfVisible(a11y: BotAccessibilityService) {
+        val f = capture.captureSingleFrame() ?: return
+        try {
+            val help = vision.findTemplate(f, "btn_alliance_help", 0.78)
+            if (help.found) a11y.humanTap(help.centerX, help.centerY)
+        } finally {
+            f.recycle()
+        }
+    }
+
+    private suspend fun adjustTileLevelIfNeeded(a11y: BotAccessibilityService, frame: Bitmap, targetLevel: Int) {
+        val levelStr = vision.readTextInRoi(frame, Rect(740, 770, 860, 845), digitsOnly = true)
+        val current = levelStr.toIntOrNull() ?: return
+        val diff = (targetLevel - current).coerceIn(-5, 5)
+        val plus = vision.findTemplate(frame, "btn_level_plus", 0.78)
+        val minus = vision.findTemplate(frame, "btn_level_minus", 0.78)
+        if (diff > 0 && plus.found) {
+            repeat(diff) { a11y.humanTap(plus.centerX, plus.centerY); delay(160L) }
+        } else if (diff < 0 && minus.found) {
+            repeat(-diff) { a11y.humanTap(minus.centerX, minus.centerY); delay(160L) }
+        }
+    }
+
+    private fun parseHasFreeMarch(text: String): Boolean {
+        val parts = text.split("/")
+        if (parts.size != 2) return true
+        val used = parts[0].trim().toIntOrNull() ?: return true
+        val max = parts[1].trim().toIntOrNull() ?: return true
+        return used < max
+    }
+}

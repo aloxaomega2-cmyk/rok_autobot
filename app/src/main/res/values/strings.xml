@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">RoK Automation</string>
+    <string name="accessibility_service_label">RoK Bot Control</string>
+    <string name="accessibility_desc">Автоматическое выполнение нажатий и свайпов для Rise of Kingdoms без root-доступа.</string>
+</resources>
