@@ -744,7 +744,7 @@ class GameModuleExecutor(
     }
 
     private suspend fun adjustTileLevelIfNeeded(a11y: BotAccessibilityService, frame: Bitmap, targetLevel: Int) {
-        val levelStr = vision.readTextInRoi(frame, Rect(400, 560, 560, 650), digitsOnly = true)
+        val levelStr = vision.readTextInRoi(frame, Rect(400, 560, 560, 610), digitsOnly = true)
         val current = levelStr.toIntOrNull() ?: return
         val diff = (targetLevel - current).coerceIn(-5, 5)
         val plus = vision.findTemplate(frame, "btn_level_plus", 0.78)
