@@ -348,19 +348,10 @@ class GameModuleExecutor(
         }
         delay(600L)
 
-        val statusFrame = capture.captureSingleFrame()
-            ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра состояния Академии")
-        val isBusy = try {
-            vision.findTemplate(statusFrame, "icon_research_in_progress", 0.80).found
-        } finally {
-            statusFrame.recycle()
-        }
-        if (isBusy) {
-            a11y.pressBack()
-            onLog("Академия уже изучает технологию")
-            return TaskOutcome.Success
-        }
-
+        // Do not infer an active research slot from a technology icon: the
+        // previous asset was a normal technology illustration, not a busy marker.
+        // The node-detail screen must expose the actual blue «ИЗУЧИТЬ» action
+        // before the bot will tap anything.
         // Technology cards differ across branches and account progress. Probe the
         // visible node positions and accept only a node whose details expose the
         // actual blue «ИЗУЧИТЬ» action. This avoids a brittle one-technology template.
