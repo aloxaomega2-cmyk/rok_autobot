@@ -59,6 +59,11 @@ class ScreenCaptureManager(private val context: Context) {
         densityDpi = context.resources.displayMetrics.densityDpi
 
         val projection = projectionManager.getMediaProjection(resultCode, data)
+        if (projection == null) {
+            Log.e(TAG, "MediaProjectionManager returned null projection")
+            onProjectionStopped()
+            return
+        }
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 Log.w(TAG, "MediaProjection stopped by system/user")
