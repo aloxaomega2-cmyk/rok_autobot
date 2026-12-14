@@ -203,20 +203,38 @@ class GameModuleExecutor(
             return TaskOutcome.RetryLater(120_000L, "Марши заполнены")
         }
 
-        a11y.humanTap(140f, 790f)
-        delay(750L)
+        // Open the game's map-search menu (magnifying glass below the quest panel).
+        if (!a11y.humanTap(140f, 790f)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось открыть поиск ресурсов")
+        }
+        delay(650L)
+
+        val searchMenuFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет меню поиска ресурсов")
+        val visibleResourceMenu = try {
+            vision.readTextInRoi(searchMenuFrame, Rect(450, 850, 1950, 1060))
+        } finally {
+            searchMenuFrame.recycle()
+        }
+        if (!visibleResourceMenu.contains("Лагерь", ignoreCase = true) &&
+            !visibleResourceMenu.contains("Залежи", ignoreCase = true)) {
+            return TaskOutcome.RetryLater(90_000L, "Меню выбора ресурсных точек не подтверждено")
+        }
 
         for (resType in config.resourcePriority) {
-            val searchFrame = capture.captureSingleFrame() ?: break
-            val resMatch = try {
-                vision.findTemplate(searchFrame, resType.templateKey, 0.78)
-            } finally {
-                searchFrame.recycle()
-            }
-            if (!resMatch.found) continue
+            // These are the resource categories visibly present in the supplied
+            // search-menu screenshot. Food/cropland is not visible in that menu
+            // capture, so it is skipped rather than clicking an unrelated HUD icon.
+            val option = when (resType) {
+                ResourceType.WOOD -> Triple(1190f, 940f, "Лагерь")
+                ResourceType.STONE -> Triple(1490f, 940f, "Залежи камня")
+                ResourceType.GOLD -> Triple(1790f, 940f, "Залежи золота")
+                ResourceType.FOOD -> null
+            } ?: continue
 
-            a11y.humanTap(resMatch.centerX, resMatch.centerY)
-            delay(350L)
+            if (!visibleResourceMenu.contains(option.third, ignoreCase = true)) continue
+            if (!a11y.humanTap(option.first, option.second)) continue
+            delay(450L)
 
             val findBtnFrame = capture.captureSingleFrame() ?: continue
             val searchClicked = try {
@@ -230,16 +248,20 @@ class GameModuleExecutor(
                 findBtnFrame.recycle()
             }
 
-            if (!searchClicked) continue
+            if (!searchClicked) {
+                a11y.pressBack()
+                delay(350L)
+                continue
+            }
             delay(1300L)
 
-            a11y.humanTap(1200f, 540f)
-            delay(700L)
+            // The search result is centered on the map. Tap the node itself,
+            // then require its information card to expose the common «Сбор» action.
+            if (!a11y.humanTap(1160f, 460f)) continue
+            delay(650L)
 
             val tileFrame = capture.captureSingleFrame() ?: continue
             val gatherBtn = try {
-                // The same localized "Сбор" action is used for every resource node.
-                // OCR is more reliable here than maintaining four near-identical button images.
                 if (vision.hasText(tileFrame, ROI_GATHER_BTN, "Сбор")) {
                     MatchResult(true, 1620f, 725f, 0.9)
                 } else null
@@ -248,12 +270,14 @@ class GameModuleExecutor(
             }
 
             if (gatherBtn == null) {
-                a11y.humanTap(1200f, 200f)
+                a11y.pressBack()
                 delay(400L)
                 continue
             }
 
-            a11y.humanTap(gatherBtn.centerX, gatherBtn.centerY)
+            if (!a11y.humanTap(gatherBtn.centerX, gatherBtn.centerY)) {
+                return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Сбор»")
+            }
             delay(850L)
 
             val troopFrame = capture.captureSingleFrame()
@@ -286,7 +310,7 @@ class GameModuleExecutor(
             }
         }
 
-        return TaskOutcome.RetryLater(90_000L, "Не найдена свободная плитка")
+        return TaskOutcome.RetryLater(90_000L, "Не найдена свободная точка выбранного ресурса")
     }
 
     private suspend fun runAcademyResearch(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
@@ -642,7 +666,7 @@ class GameModuleExecutor(
     }
 
     private suspend fun adjustTileLevelIfNeeded(a11y: BotAccessibilityService, frame: Bitmap, targetLevel: Int) {
-        val levelStr = vision.readTextInRoi(frame, Rect(740, 770, 860, 845), digitsOnly = true)
+        val levelStr = vision.readTextInRoi(frame, Rect(400, 560, 560, 650), digitsOnly = true)
         val current = levelStr.toIntOrNull() ?: return
         val diff = (targetLevel - current).coerceIn(-5, 5)
         val plus = vision.findTemplate(frame, "btn_level_plus", 0.78)
