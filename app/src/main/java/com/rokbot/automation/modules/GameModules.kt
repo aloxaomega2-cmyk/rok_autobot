@@ -115,35 +115,41 @@ class GameModuleExecutor(
     }
 
     private suspend fun runTroopTraining(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
-        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
+        val a11y = BotAccessibilityService.getInstance()
+            ?: return TaskOutcome.FatalError("Нет Accessibility")
         ensureInCity(a11y)
 
         val barracksTemplates = listOf(
-            "building_barracks" to "Казарма",
+            "building_barracks" to "Казармы",
             "building_stables" to "Стойла",
             "building_archery" to "Стрельбище",
             "building_siege" to "Мастерская"
         )
+        var foundAnyBuilding = false
+        var startedTraining = false
 
-        for ((tpl, title) in barracksTemplates) {
+        for ((templateKey, title) in barracksTemplates) {
             val cityFrame = capture.captureSingleFrame() ?: continue
             val buildingMatch = try {
-                vision.findTemplate(cityFrame, tpl, 0.78)
+                vision.findTemplate(cityFrame, templateKey, 0.78)
             } finally {
                 cityFrame.recycle()
             }
             if (!buildingMatch.found) continue
+            foundAnyBuilding = true
 
-            a11y.humanTap(buildingMatch.centerX, buildingMatch.centerY)
+            if (!a11y.humanTap(buildingMatch.centerX, buildingMatch.centerY)) {
+                onLog("Не удалось нажать на здание: $title")
+                continue
+            }
             delay(700L)
 
             val subFrame = capture.captureSingleFrame() ?: continue
             val shouldTrain = try {
                 val header = vision.readTextInRoi(subFrame, ROI_TRAINING_HEADER)
-                if (header.contains("Госпиталь", ignoreCase = true) ||
-                    header.contains("Лечение", ignoreCase = true) ||
-                    vision.findTemplate(subFrame, "btn_speedup_hourglass", 0.82).found
-                ) {
+                val isHospital = header.contains("Госпиталь", ignoreCase = true) ||
+                    header.contains("Лечение", ignoreCase = true)
+                if (isHospital) {
                     a11y.pressBack()
                     false
                 } else {
@@ -152,37 +158,75 @@ class GameModuleExecutor(
                         a11y.humanTap(trainIcon.centerX, trainIcon.centerY)
                         delay(700L)
                         true
-                    } else false
+                    } else {
+                        onLog("Не найдена кнопка обучения для здания: $title")
+                        false
+                    }
                 }
             } finally {
                 subFrame.recycle()
             }
 
-            if (shouldTrain) {
-                val trainWindow = capture.captureSingleFrame() ?: continue
-                try {
-                    val isBusy = vision.findTemplate(trainWindow, "btn_speedup_green", 0.80).found
-                    if (!isBusy) {
-                        val tierTpl = "btn_tier_${config.troopTier.tierIndex}"
-                        val tierMatch = vision.findTemplate(trainWindow, tierTpl, 0.78)
-                        if (tierMatch.found) {
-                            a11y.humanTap(tierMatch.centerX, tierMatch.centerY)
-                            delay(350L)
-                        }
-                        val startTrain = vision.findTemplate(trainWindow, "btn_train_confirm", 0.80)
-                        if (startTrain.found) {
-                            a11y.humanTap(startTrain.centerX, startTrain.centerY)
-                            onLog("Обучение (${config.troopTier.label}): $title")
-                        }
-                    }
-                } finally {
-                    trainWindow.recycle()
+            if (!shouldTrain) continue
+
+            val trainWindow = capture.captureSingleFrame()
+                ?: return TaskOutcome.RetryLater(60_000L, "Не удалось получить окно обучения")
+            try {
+                val header = vision.readTextInRoi(trainWindow, ROI_TRAINING_HEADER)
+                if (!header.contains("Обучение", ignoreCase = true)) {
+                    onLog("Окно обучения не подтверждено для здания: $title")
+                    a11y.pressBack()
+                    continue
                 }
-                a11y.pressBack()
-                delay(400L)
+
+                val isBusy = vision.findTemplate(trainWindow, "btn_speedup_green", 0.80).found
+                if (isBusy) {
+                    onLog("$title уже заняты обучением")
+                    continue
+                }
+
+                val tierKey = "btn_tier_${config.troopTier.tierIndex}"
+                val tierMatch = vision.findTemplate(trainWindow, tierKey, 0.78)
+                if (!tierMatch.found) {
+                    onLog("Не найден шаблон выбранного уровня войск: ${config.troopTier.label}")
+                    return TaskOutcome.RetryLater(120_000L, "Нет шаблона уровня войск")
+                }
+                if (!a11y.humanTap(tierMatch.centerX, tierMatch.centerY)) {
+                    return TaskOutcome.RetryLater(60_000L, "Не удалось выбрать уровень войск")
+                }
+                delay(350L)
+
+                val confirmFrame = capture.captureSingleFrame()
+                    ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра подтверждения обучения")
+                val startTrain = try {
+                    vision.findTemplate(confirmFrame, "btn_train_confirm", 0.80)
+                } finally {
+                    confirmFrame.recycle()
+                }
+                if (!startTrain.found) {
+                    onLog("Кнопка «Обучить» не найдена для здания: $title")
+                    return TaskOutcome.RetryLater(120_000L, "Не найдена кнопка запуска обучения")
+                }
+                if (!a11y.humanTap(startTrain.centerX, startTrain.centerY)) {
+                    return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Обучить»")
+                }
+                startedTraining = true
+                onLog("Запущено обучение (${config.troopTier.label}): $title")
+            } finally {
+                trainWindow.recycle()
             }
+
+            if (startedTraining) return TaskOutcome.Success
+            a11y.pressBack()
+            delay(400L)
         }
-        return TaskOutcome.Success
+
+        if (!foundAnyBuilding) {
+            onLog("Не найдены шаблоны казарм, стойл, стрельбища и мастерской")
+            return TaskOutcome.RetryLater(180_000L, "Нет шаблонов зданий для обучения войск")
+        }
+        return if (startedTraining) TaskOutcome.Success
+        else TaskOutcome.RetryLater(120_000L, "Не удалось запустить обучение войск")
     }
 
     private suspend fun runResourceGathering(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
