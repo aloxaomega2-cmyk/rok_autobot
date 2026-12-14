@@ -17,7 +17,6 @@ class GameModuleExecutor(
     private val watchdog: PopupWatchdog
 ) {
     companion object {
-        private val ROI_MARCH_COUNTER = Rect(2080, 190, 2320, 280)
         private val ROI_ACADEMY_TITLE = Rect(820, 90, 1580, 190)
         private val ROI_TRAINING_HEADER = Rect(780, 85, 1620, 185)
         private val ROI_GATHER_BTN = Rect(1450, 650, 1850, 810)
@@ -185,23 +184,6 @@ class GameModuleExecutor(
     private suspend fun runResourceGathering(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
         val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
         ensureOnWorldMap(a11y)
-
-        val mapFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра карты")
-        val hasFreeMarch = try {
-            val marchText = vision.readTextInRoi(mapFrame, ROI_MARCH_COUNTER, digitsOnly = true)
-            parseHasFreeMarch(marchText)
-        } finally {
-            mapFrame.recycle()
-        }
-
-        if (hasFreeMarch == null) {
-            onLog("Не удалось прочитать счётчик маршей — фарм не запускаю")
-            return TaskOutcome.RetryLater(60_000L, "Не удалось распознать количество маршей")
-        }
-        if (!hasFreeMarch) {
-            onLog("Все марши заняты — пропуск фарма")
-            return TaskOutcome.RetryLater(120_000L, "Марши заполнены")
-        }
 
         // Open the game's map-search menu (magnifying glass below the quest panel).
         if (!a11y.humanTap(140f, 790f)) {
@@ -682,13 +664,4 @@ class GameModuleExecutor(
         }
     }
 
-    private fun parseHasFreeMarch(text: String): Boolean? {
-        val normalized = text.replace(" ", "").replace("|", "/")
-        val parts = normalized.split("/")
-        if (parts.size != 2) return null
-        val used = parts[0].filter(Char::isDigit).toIntOrNull() ?: return null
-        val max = parts[1].filter(Char::isDigit).toIntOrNull() ?: return null
-        if (max <= 0 || used < 0 || used > max) return null
-        return used < max
-    }
 }
