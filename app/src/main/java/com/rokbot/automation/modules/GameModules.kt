@@ -426,9 +426,28 @@ class GameModuleExecutor(
         }
         if (!camp.found) return TaskOutcome.LostState("Лагерь разведчиков не найден")
 
-        a11y.humanTap(camp.centerX, camp.centerY)
+        if (!a11y.humanTap(camp.centerX, camp.centerY)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось выбрать лагерь разведчиков")
+        }
         delay(650L)
-        a11y.humanTap(camp.centerX + 80f, camp.centerY - 30f)
+
+        val selectedCampFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра выбранного лагеря разведчиков")
+        val campSelected = try {
+            vision.hasText(selectedCampFrame, Rect(600, 520, 1150, 650), "Лагерь разведчиков")
+        } finally {
+            selectedCampFrame.recycle()
+        }
+        if (!campSelected) {
+            return TaskOutcome.RetryLater(60_000L, "Не подтверждено выделение лагеря разведчиков")
+        }
+
+        // The selected camp's third action icon (blue scouting/gear icon) opens
+        // the scout-management panel. Its position is grounded in the supplied
+        // city screenshot; do not tap relative to the building's detected center.
+        if (!a11y.humanTap(1075f, 950f)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось открыть управление разведчиками")
+        }
         delay(900L)
 
         val scoutFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна разведки")
