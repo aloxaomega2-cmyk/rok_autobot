@@ -411,7 +411,12 @@ class GameModuleExecutor(
         val verifyFrame = capture.captureSingleFrame()
             ?: return TaskOutcome.RetryLater(60_000L, "Исследование запущено, но экран не удалось проверить")
         val started = try {
-            !vision.hasText(verifyFrame, Rect(1450, 680, 2150, 1030), "ИЗУЧИТЬ")
+            !vision.findTemplate(
+                verifyFrame,
+                "btn_research_start",
+                0.78,
+                Rect(1450, 680, 2150, 1030)
+            ).found
         } finally {
             verifyFrame.recycle()
         }
