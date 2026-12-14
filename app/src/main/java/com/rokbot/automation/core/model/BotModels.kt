@@ -22,7 +22,6 @@ enum class BotState(val label: String) {
 }
 
 enum class ModuleType(val title: String, val defaultIntervalSec: Long, val priority: Int) {
-    BASE_HELP("Базовая помощь и сбор", 180L, 100),
     BUILDING("Строительство зданий", 600L, 90),
     TROOP_TRAINING("Обучение войск", 480L, 85),
     ACADEMY_RESEARCH("Академия (Технологии)", 900L, 80),
@@ -46,7 +45,6 @@ enum class AcademyBranch(val ruLabel: String) {
 data class AccountConfig(
     val accountId: AccountId,
     val enabledModules: Set<ModuleType> = setOf(
-        ModuleType.BASE_HELP,
         ModuleType.BUILDING,
         ModuleType.TROOP_TRAINING,
         ModuleType.RESOURCE_GATHERING,
