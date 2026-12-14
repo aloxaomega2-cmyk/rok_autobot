@@ -683,7 +683,7 @@ class GameModuleExecutor(
         val confirmFrame = capture.captureSingleFrame()
             ?: return TaskOutcome.RetryLater(60_000L, "Нет окна подтверждения входа")
         try {
-            val confirmTitle = vision.readTextInRoi(confirmFrame, Rect(850, 145, 1550, 260))
+            val confirmTitle = vision.readTextInRoi(confirmFrame, Rect(650, 120, 1750, 220))
             val isCharacterLoginDialog =
                 confirmTitle.contains("ЛОГИН", ignoreCase = true) &&
                 confirmTitle.contains("ПЕРСОНАЖА", ignoreCase = true)
