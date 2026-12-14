@@ -110,14 +110,9 @@ class GameModuleExecutor(
             ?: return TaskOutcome.FatalError("Нет Accessibility")
         ensureInCity(a11y)
 
-        val tier = config.troopTier.tierIndex
-        if (tier !in 1..5) {
-            return TaskOutcome.FatalError("Некорректный уровень войск: $tier")
-        }
-
-        // Building art varies with civilization, age and city appearance. Instead of
-        // relying on four brittle building screenshots, scan safe points in the city,
-        // then accept only a panel that exposes the known troop-training action.
+        // Rise of Kingdoms automatically chooses the highest troop tier currently
+        // available in this building. The bot deliberately does not inspect or tap
+        // the tier selector and never uses any speed-up control.
         val scanPoints = listOf(
             520f to 220f, 860f to 220f, 1200f to 220f, 1540f to 220f, 1880f to 220f,
             520f to 440f, 860f to 440f, 1200f to 440f, 1540f to 440f, 1880f to 440f,
@@ -144,7 +139,6 @@ class GameModuleExecutor(
                 delay(180L)
                 continue
             }
-
             if (!a11y.humanTap(trainingAction.centerX, trainingAction.centerY)) {
                 a11y.pressBack()
                 continue
@@ -165,52 +159,29 @@ class GameModuleExecutor(
                 continue
             }
 
-            val tierFrame = capture.captureSingleFrame()
-                ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра выбора уровня войск")
-            val tierAvailable = try {
-                isTroopTierAvailable(tierFrame, tier)
-            } finally {
-                tierFrame.recycle()
-            }
-            if (!tierAvailable) {
-                return TaskOutcome.RetryLater(
-                    180_000L,
-                    "Уровень ${config.troopTier.label} не распознан как доступный; обучение не запускалось"
-                )
-            }
-
-            // The tier row is fixed in the training window: five choices from left to
-            // right. This avoids using civilization-specific troop portrait templates.
-            val tierX = 1185f + (tier - 1) * 150f
-            if (!a11y.humanTap(tierX, 260f)) {
-                return TaskOutcome.RetryLater(60_000L, "Не удалось выбрать уровень войск")
-            }
-            delay(400L)
-
             val confirmFrame = capture.captureSingleFrame()
                 ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра кнопки «Обучить»")
             val startTrain = try {
-                // Restrict the search to the blue lower-right «Обучить» button.
-                // The orange «Мгновенно» gem button is outside this region and is
-                // never clicked. Training timers are intentionally ignored.
+                // Search only the blue «Обучить» button. The premium instant-training
+                // control is intentionally excluded; timers are not read or used.
                 vision.findTemplate(
                     confirmFrame,
                     "btn_train_confirm",
                     0.82,
-                    Rect(1500, 770, 1900, 970)
+                    Rect(1450, 700, 1950, 1000)
                 )
             } finally {
                 confirmFrame.recycle()
             }
             if (!startTrain.found) {
-                return TaskOutcome.RetryLater(120_000L, "Синяя кнопка «Обучить» не найдена")
+                return TaskOutcome.RetryLater(120_000L, "Кнопка «Обучить» не найдена")
             }
             if (!a11y.humanTap(startTrain.centerX, startTrain.centerY)) {
                 return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Обучить»")
             }
 
-            delay(650L)
-            onLog("Запущено обучение (${config.troopTier.label}); ускорения не использовались")
+            delay(700L)
+            onLog("Обучение запущено; тир выбран игрой автоматически, ускорения не использовались")
             return TaskOutcome.Success
         }
 
@@ -218,28 +189,6 @@ class GameModuleExecutor(
             180_000L,
             "Не найдено здание с подтверждённой кнопкой обучения на текущем экране города"
         )
-    }
-
-    private fun isTroopTierAvailable(frame: Bitmap, tierIndex: Int): Boolean {
-        if (tierIndex !in 1..5) return false
-        val sx = frame.width / 2400f
-        val sy = frame.height / 1080f
-        val centerX = ((1185f + (tierIndex - 1) * 150f) * sx).toInt()
-        val centerY = (245f * sy).toInt()
-        var saturationTotal = 0.0
-        var count = 0
-        val hsv = FloatArray(3)
-
-        for (dy in -12..12 step 2) {
-            for (dx in -12..12 step 2) {
-                val x = (centerX + dx).coerceIn(0, frame.width - 1)
-                val y = (centerY + dy).coerceIn(0, frame.height - 1)
-                android.graphics.Color.colorToHSV(frame.getPixel(x, y), hsv)
-                saturationTotal += hsv[1].toDouble()
-                count++
-            }
-        }
-        return count > 0 && saturationTotal / count >= 0.16
     }
 
     private suspend fun runResourceGathering(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
