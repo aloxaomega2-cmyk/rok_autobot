@@ -425,7 +425,7 @@ class GameModuleExecutor(
 
         // If the switch was left on before the bot started, restore it to OFF first.
         if (enabled) {
-            a11y.humanTap(975f, 407f)
+            a11y.humanTap(985f, 407f)
             delay(350L)
             onLog("Автоисследование уже было включено — выключено")
             return TaskOutcome.Success
@@ -433,7 +433,7 @@ class GameModuleExecutor(
 
         // Briefly enable auto-exploration. The game continues the queued fog exploration
         // after the toggle is turned off, so the bot never needs to open the world map.
-        if (!a11y.humanTap(975f, 407f)) {
+        if (!a11y.humanTap(985f, 407f)) {
             return TaskOutcome.RetryLater(60_000L, "Не удалось включить автоисследование")
         }
         delay(3_000L)
@@ -452,7 +452,7 @@ class GameModuleExecutor(
             return TaskOutcome.RetryLater(60_000L, "Не удалось подтвердить включение автоисследования")
         }
 
-        a11y.humanTap(975f, 407f)
+        a11y.humanTap(985f, 407f)
         delay(350L)
         onLog("Автоисследование включено на 3 секунды и выключено; разведка продолжится в фоне")
         return TaskOutcome.Success
@@ -463,7 +463,7 @@ class GameModuleExecutor(
         val sy = frame.height / 1080f
         val y = (407f * sy).toInt().coerceIn(0, frame.height - 1)
         val leftX = (970f * sx).toInt().coerceIn(0, frame.width - 1)
-        val rightX = (1008f * sx).toInt().coerceIn(0, frame.width - 1)
+        val rightX = (1000f * sx).toInt().coerceIn(0, frame.width - 1)
 
         fun brightnessAt(cx: Int): Double {
             var total = 0.0
