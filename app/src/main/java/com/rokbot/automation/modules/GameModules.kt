@@ -89,40 +89,47 @@ class GameModuleExecutor(
             ?: return TaskOutcome.FatalError("Нет Accessibility")
         ensureInCity(a11y)
 
-        // Rise of Kingdoms automatically chooses the highest troop tier currently
-        // available in this building. The bot deliberately does not inspect or tap
-        // the tier selector and never uses any speed-up control.
+        // The four training buildings expose different third action icons.
+        // Read the selected building title first, then use that building's
+        // documented action-button position. Never use the unrelated city
+        // "Произвести" control or any speed-up control.
         val scanPoints = listOf(
             520f to 220f, 860f to 220f, 1200f to 220f, 1540f to 220f, 1880f to 220f,
             520f to 440f, 860f to 440f, 1200f to 440f, 1540f to 440f, 1880f to 440f,
             520f to 660f, 860f to 660f, 1200f to 660f, 1540f to 660f, 1880f to 660f
         )
+        val buildingTitleRoi = Rect(400, 250, 1800, 700)
+        val trainingButtonRoi = Rect(1550, 820, 1900, 930)
 
         for ((x, y) in scanPoints) {
             if (!a11y.humanTap(x, y)) continue
             delay(450L)
 
-            val panelFrame = capture.captureSingleFrame() ?: continue
-            val trainingAction = try {
-                val header = vision.readTextInRoi(panelFrame, ROI_TRAINING_HEADER)
-                val isHospital = header.contains("Госпиталь", ignoreCase = true) ||
-                    header.contains("Лечение", ignoreCase = true)
-                if (isHospital) null
-                else vision.findTemplate(panelFrame, "btn_open_training", 0.80)
+            val cityFrame = capture.captureSingleFrame() ?: continue
+            val actionPoint = try {
+                val title = vision.readTextInRoi(cityFrame, buildingTitleRoi)
+                when {
+                    title.contains("Казармы", ignoreCase = true) -> 1230f to 855f
+                    title.contains("Стрельбище", ignoreCase = true) -> 1000f to 900f
+                    title.contains("Стойла", ignoreCase = true) -> 1790f to 955f
+                    title.contains("Мастерская", ignoreCase = true) -> 1780f to 810f
+                    else -> null
+                }
             } finally {
-                panelFrame.recycle()
+                cityFrame.recycle()
             }
 
-            if (trainingAction == null || !trainingAction.found) {
+            if (actionPoint == null) {
                 a11y.pressBack()
                 delay(180L)
                 continue
             }
-            if (!a11y.humanTap(trainingAction.centerX, trainingAction.centerY)) {
+
+            if (!a11y.humanTap(actionPoint.first, actionPoint.second)) {
                 a11y.pressBack()
                 continue
             }
-            delay(700L)
+            delay(750L)
 
             val trainFrame = capture.captureSingleFrame()
                 ?: return TaskOutcome.RetryLater(60_000L, "Не удалось получить окно обучения")
@@ -140,33 +147,31 @@ class GameModuleExecutor(
 
             val confirmFrame = capture.captureSingleFrame()
                 ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра кнопки «Обучить»")
-            val startTrain = try {
-                // Search only the blue «Обучить» button. The premium instant-training
-                // control is intentionally excluded; timers are not read or used.
-                vision.findTemplate(
-                    confirmFrame,
-                    "btn_train_confirm",
-                    0.82,
-                    Rect(1450, 700, 1950, 1000)
-                )
+            val hasTrainButton = try {
+                // OCR checks the literal «ОБУЧИТЬ» label. The timer below it is
+                // variable and deliberately ignored. The separate yellow
+                // «МГНОВЕННО» button is outside this ROI and is never tapped.
+                vision.hasText(confirmFrame, trainingButtonRoi, "Обучить")
             } finally {
                 confirmFrame.recycle()
             }
-            if (!startTrain.found) {
-                return TaskOutcome.RetryLater(120_000L, "Кнопка «Обучить» не найдена")
+            if (!hasTrainButton) {
+                a11y.pressBack()
+                return TaskOutcome.RetryLater(120_000L, "В окне обучения не найдена кнопка «Обучить»")
             }
-            if (!a11y.humanTap(startTrain.centerX, startTrain.centerY)) {
-                return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Обучить»")
+
+            if (!a11y.humanTap(1715f, 885f)) {
+                return TaskOutcome.RetryLater(60_000L, "Не удалось нажать синюю кнопку «Обучить»")
             }
 
             delay(700L)
-            onLog("Обучение запущено; тир выбран игрой автоматически, ускорения не использовались")
+            onLog("Нажата синяя кнопка «Обучить»")
             return TaskOutcome.Success
         }
 
         return TaskOutcome.RetryLater(
             180_000L,
-            "Не найдено здание с подтверждённой кнопкой обучения на текущем экране города"
+            "Не найдено выбранное здание войск с подтверждённым названием"
         )
     }
 
