@@ -21,7 +21,7 @@ class GameModuleExecutor(
         private val ROI_ACADEMY_TITLE = Rect(820, 90, 1580, 190)
         private val ROI_TRAINING_HEADER = Rect(780, 85, 1620, 185)
         private val ROI_GATHER_BTN = Rect(1450, 650, 1850, 810)
-        private val ROI_LEFT_MENU_BUILD = Rect(40, 160, 560, 620)
+        private val ROI_LEFT_MENU_BUILD = Rect(400, 140, 920, 700)
     }
 
     suspend fun execute(
@@ -44,7 +44,8 @@ class GameModuleExecutor(
         val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
         ensureInCity(a11y)
 
-        a11y.humanTap(75f, 240f)
+        // The builder-management hammer is the lower-left city control.
+        a11y.humanTap(160f, 800f)
         delay(800L)
 
         val menuFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет кадра")
