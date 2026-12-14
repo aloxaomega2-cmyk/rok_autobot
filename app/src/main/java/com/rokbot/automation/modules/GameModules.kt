@@ -91,14 +91,10 @@ class GameModuleExecutor(
             try {
                 val goBtn = vision.findTemplate(f, "btn_upgrade_go", 0.80)
                 if (goBtn.found) {
-                    a11y.humanTap(goBtn.centerX, goBtn.centerY)
+                    if (!a11y.humanTap(goBtn.centerX, goBtn.centerY)) {
+                        return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Улучшить»")
+                    }
                     delay(900L)
-                    return@repeat
-                }
-                val buildBtn = vision.findTemplate(f, "btn_upgrade_confirm", 0.80)
-                if (buildBtn.found) {
-                    a11y.humanTap(buildBtn.centerX, buildBtn.centerY)
-                    delay(800L)
                     onLog("Запущено улучшение здания")
                     return TaskOutcome.Success
                 }
@@ -277,9 +273,10 @@ class GameModuleExecutor(
 
             val tileFrame = capture.captureSingleFrame() ?: continue
             val gatherBtn = try {
-                val foundTpl = vision.findTemplate(tileFrame, "btn_gather_node", 0.78, ROI_GATHER_BTN)
-                if (foundTpl.found || vision.hasText(tileFrame, ROI_GATHER_BTN, "Сбор")) {
-                    foundTpl.takeIf { it.found } ?: MatchResult(true, 1620f, 725f, 0.9)
+                // The same localized "Сбор" action is used for every resource node.
+                // OCR is more reliable here than maintaining four near-identical button images.
+                if (vision.hasText(tileFrame, ROI_GATHER_BTN, "Сбор")) {
+                    MatchResult(true, 1620f, 725f, 0.9)
                 } else null
             } finally {
                 tileFrame.recycle()
