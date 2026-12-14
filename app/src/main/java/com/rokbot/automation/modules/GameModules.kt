@@ -524,8 +524,10 @@ class GameModuleExecutor(
         }
         delay(1000L)
 
-        val slotY = if (targetAccount.slotIndex == 0) 420f else 620f
-        a11y.humanTap(950f, slotY)
+        // The two starred characters are displayed side-by-side in the first row:
+        // account 1 is the right card (blue mark), account 2 is the left card (red mark).
+        val slotX = if (targetAccount.slotIndex == 0) 1330f else 600f
+        a11y.humanTap(slotX, 420f)
         delay(700L)
 
         val confirmFrame = capture.captureSingleFrame()
