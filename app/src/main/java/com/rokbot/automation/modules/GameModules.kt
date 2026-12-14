@@ -323,30 +323,40 @@ class GameModuleExecutor(
 
         val academyFrame = capture.captureSingleFrame()
             ?: return TaskOutcome.RetryLater(60_000L, "Нет окна Академии")
-        val selectedTab = try {
-            val titleFound = vision.hasText(academyFrame, ROI_ACADEMY_TITLE, "Академия") ||
-                vision.findTemplate(academyFrame, "tab_economy", 0.75).found ||
-                vision.findTemplate(academyFrame, "tab_military", 0.75).found
-            if (!titleFound) {
-                return TaskOutcome.LostState("Не открылось окно Академии")
-            }
-            val tabKey = if (config.academyBranch == AcademyBranch.ECONOMIC) {
-                "tab_economy"
-            } else {
-                "tab_military"
-            }
-            vision.findTemplate(academyFrame, tabKey, 0.78)
+        val academyWindowOpen = try {
+            // The tab artwork changes brightness depending on which branch was
+            // last opened. A lower threshold checks the two distinctive tab
+            // shapes without depending on their active/inactive color.
+            vision.findTemplate(academyFrame, "tab_economy", 0.58).found ||
+                vision.findTemplate(academyFrame, "tab_military", 0.58).found
         } finally {
             academyFrame.recycle()
         }
-
-        if (!selectedTab.found) {
-            return TaskOutcome.RetryLater(120_000L, "Не найдена вкладка выбранной ветки Академии")
+        if (!academyWindowOpen) {
+            return TaskOutcome.LostState("Не подтверждено окно технологий Академии")
         }
-        if (!a11y.humanTap(selectedTab.centerX, selectedTab.centerY)) {
+
+        val tabPoint = if (config.academyBranch == AcademyBranch.ECONOMIC) {
+            340f to 265f
+        } else {
+            340f to 440f
+        }
+        if (!a11y.humanTap(tabPoint.first, tabPoint.second)) {
             return TaskOutcome.RetryLater(60_000L, "Не удалось выбрать ветку Академии")
         }
         delay(600L)
+
+        val branchFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Не удалось проверить выбранную ветку Академии")
+        val branchVisible = try {
+            vision.findTemplate(branchFrame, "tab_economy", 0.58).found ||
+                vision.findTemplate(branchFrame, "tab_military", 0.58).found
+        } finally {
+            branchFrame.recycle()
+        }
+        if (!branchVisible) {
+            return TaskOutcome.RetryLater(120_000L, "Окно технологий Академии потеряно после выбора ветки")
+        }
 
         // Do not infer an active research slot from a technology icon: the
         // previous asset was a normal technology illustration, not a busy marker.
