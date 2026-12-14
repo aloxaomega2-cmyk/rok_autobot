@@ -174,11 +174,8 @@ class GameModuleExecutor(
                     continue
                 }
 
-                val isBusy = vision.findTemplate(trainWindow, "btn_speedup_green", 0.80).found
-                if (isBusy) {
-                    onLog("$title уже заняты обучением")
-                    continue
-                }
+                // Training duration and speedup controls are intentionally ignored.
+                // The bot only starts training and never interacts with speedups.
 
                 val tierKey = "btn_tier_${config.troopTier.tierIndex}"
                 val tierMatch = vision.findTemplate(trainWindow, tierKey, 0.78)
@@ -531,13 +528,24 @@ class GameModuleExecutor(
         delay(700L)
 
         val confirmFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Нет окна подтверждения входа")
         try {
-            confirmFrame?.let {
-                val ok = vision.findTemplate(it, "btn_confirm_yes", 0.78)
-                if (ok.found) a11y.humanTap(ok.centerX, ok.centerY)
+            val confirmTitle = vision.readTextInRoi(confirmFrame, Rect(850, 145, 1550, 260))
+            val isCharacterLoginDialog =
+                confirmTitle.contains("ЛОГИН", ignoreCase = true) &&
+                confirmTitle.contains("ПЕРСОНАЖА", ignoreCase = true)
+            if (!isCharacterLoginDialog) {
+                return TaskOutcome.LostState("Окно «Логин персонажа» не подтверждено; вход отменён")
+            }
+            val ok = vision.findTemplate(confirmFrame, "btn_confirm_yes", 0.82)
+            if (!ok.found) {
+                return TaskOutcome.LostState("Кнопка «ДА» в окне входа не найдена; вход отменён")
+            }
+            if (!a11y.humanTap(ok.centerX, ok.centerY)) {
+                return TaskOutcome.RetryLater(60_000L, "Не удалось подтвердить вход в персонажа")
             }
         } finally {
-            confirmFrame?.recycle()
+            confirmFrame.recycle()
         }
 
         val startWait = SystemClock.elapsedRealtime()
