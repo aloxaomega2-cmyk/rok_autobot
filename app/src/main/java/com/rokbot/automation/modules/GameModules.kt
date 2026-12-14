@@ -47,11 +47,7 @@ class GameModuleExecutor(
 
         val frame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Пустой кадр")
         try {
-            val helpBtn = vision.findTemplate(frame, "btn_alliance_help", 0.78)
-            if (helpBtn.found) {
-                a11y.humanTap(helpBtn.centerX, helpBtn.centerY)
-                onLog("Нажата помощь альянса")
-            }
+            // Alliance help is intentionally disabled; only collect visible city bonus bubbles.
             val bubbleKeys = listOf("bubble_food", "bubble_wood", "bubble_stone", "bubble_gold")
             for (key in bubbleKeys) {
                 val res = vision.findTemplate(frame, key, 0.80)
@@ -103,8 +99,7 @@ class GameModuleExecutor(
                 if (buildBtn.found) {
                     a11y.humanTap(buildBtn.centerX, buildBtn.centerY)
                     delay(800L)
-                    tapAllianceHelpIfVisible(a11y)
-                    onLog("Запущено улучшение здания + запрос помощи")
+                    onLog("Запущено улучшение здания")
                     return TaskOutcome.Success
                 }
             } finally {
@@ -387,7 +382,6 @@ class GameModuleExecutor(
                     if (startBtn != null && startBtn.found) {
                         a11y.humanTap(startBtn.centerX, startBtn.centerY)
                         delay(500L)
-                        tapAllianceHelpIfVisible(a11y)
                         onLog("Запущено изучение (${config.academyBranch.ruLabel})")
                     }
                 } finally {
@@ -420,34 +414,83 @@ class GameModuleExecutor(
         delay(900L)
 
         val scoutFrame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Нет окна разведки")
-        try {
-            val exploreBtn = vision.findTemplate(scoutFrame, "btn_scout_explore", 0.80)
-            if (!exploreBtn.found) {
-                a11y.pressBack()
-                onLog("Свободных разведчиков нет")
-                return TaskOutcome.Success
+        val enabled = try {
+            if (!vision.hasText(scoutFrame, Rect(560, 370, 965, 445), "Автоисследование")) {
+                return TaskOutcome.LostState("Не подтверждено меню автоисследования разведчиков")
             }
-            a11y.humanTap(exploreBtn.centerX, exploreBtn.centerY)
-            delay(1300L)
+            isAutoExploreEnabled(scoutFrame)
         } finally {
             scoutFrame.recycle()
+        } ?: return TaskOutcome.RetryLater(60_000L, "Не удалось определить состояние переключателя автоисследования")
+
+        // If the switch was left on before the bot started, restore it to OFF first.
+        if (enabled) {
+            a11y.humanTap(975f, 407f)
+            delay(350L)
+            onLog("Автоисследование уже было включено — выключено")
+            return TaskOutcome.Success
         }
 
-        repeat(2) {
-            val f = capture.captureSingleFrame() ?: return@repeat
-            try {
-                val sendBtn = vision.findTemplate(f, "btn_scout_send", 0.80)
-                if (sendBtn.found) {
-                    a11y.humanTap(sendBtn.centerX, sendBtn.centerY)
-                    onLog("Разведчик отправлен исследовать туман")
-                    delay(500L)
-                    return TaskOutcome.Success
-                }
-            } finally {
-                f.recycle()
-            }
+        // Briefly enable auto-exploration. The game continues the queued fog exploration
+        // after the toggle is turned off, so the bot never needs to open the world map.
+        if (!a11y.humanTap(975f, 407f)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось включить автоисследование")
         }
+        delay(3_000L)
+
+        val verifyFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Не удалось проверить автоисследование")
+        val isNowEnabled = try {
+            vision.hasText(verifyFrame, Rect(560, 370, 965, 445), "Автоисследование") &&
+                isAutoExploreEnabled(verifyFrame) == true
+        } finally {
+            verifyFrame.recycle()
+        }
+
+        if (!isNowEnabled) {
+            onLog("Переключатель не подтвердил включение; повторное нажатие отменено")
+            return TaskOutcome.RetryLater(60_000L, "Не удалось подтвердить включение автоисследования")
+        }
+
+        a11y.humanTap(975f, 407f)
+        delay(350L)
+        onLog("Автоисследование включено на 3 секунды и выключено; разведка продолжится в фоне")
         return TaskOutcome.Success
+    }
+
+    private fun isAutoExploreEnabled(frame: Bitmap): Boolean? {
+        val sx = frame.width / 2400f
+        val sy = frame.height / 1080f
+        val y = (407f * sy).toInt().coerceIn(0, frame.height - 1)
+        val leftX = (970f * sx).toInt().coerceIn(0, frame.width - 1)
+        val rightX = (1008f * sx).toInt().coerceIn(0, frame.width - 1)
+
+        fun brightnessAt(cx: Int): Double {
+            var total = 0.0
+            var count = 0
+            for (dy in -8..8) {
+                for (dx in -8..8) {
+                    if (dx * dx + dy * dy > 64) continue
+                    val x = (cx + dx).coerceIn(0, frame.width - 1)
+                    val py = (y + dy).coerceIn(0, frame.height - 1)
+                    val pixel = frame.getPixel(x, py)
+                    val r = android.graphics.Color.red(pixel)
+                    val g = android.graphics.Color.green(pixel)
+                    val b = android.graphics.Color.blue(pixel)
+                    total += 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    count++
+                }
+            }
+            return if (count == 0) 0.0 else total / count
+        }
+
+        val left = brightnessAt(leftX)
+        val right = brightnessAt(rightX)
+        return when {
+            right - left > 16.0 -> true
+            left - right > 16.0 -> false
+            else -> null
+        }
     }
 
     private suspend fun runAccountSwitch(
@@ -532,16 +575,6 @@ class GameModuleExecutor(
                 a11y.humanTap(140f, 940f)
                 delay(1600L)
             }
-        } finally {
-            f.recycle()
-        }
-    }
-
-    private suspend fun tapAllianceHelpIfVisible(a11y: BotAccessibilityService) {
-        val f = capture.captureSingleFrame() ?: return
-        try {
-            val help = vision.findTemplate(f, "btn_alliance_help", 0.78)
-            if (help.found) a11y.humanTap(help.centerX, help.centerY)
         } finally {
             f.recycle()
         }
