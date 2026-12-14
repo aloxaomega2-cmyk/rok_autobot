@@ -20,7 +20,7 @@ class GameModuleExecutor(
         private val ROI_MARCH_COUNTER = Rect(2080, 190, 2320, 280)
         private val ROI_ACADEMY_TITLE = Rect(820, 90, 1580, 190)
         private val ROI_TRAINING_HEADER = Rect(780, 85, 1620, 185)
-        private val ROI_GATHER_BTN = Rect(1480, 740, 1950, 910)
+        private val ROI_GATHER_BTN = Rect(1450, 650, 1850, 810)
         private val ROI_LEFT_MENU_BUILD = Rect(40, 160, 560, 620)
     }
 
@@ -279,7 +279,7 @@ class GameModuleExecutor(
             val gatherBtn = try {
                 val foundTpl = vision.findTemplate(tileFrame, "btn_gather_node", 0.78, ROI_GATHER_BTN)
                 if (foundTpl.found || vision.hasText(tileFrame, ROI_GATHER_BTN, "Сбор")) {
-                    foundTpl.takeIf { it.found } ?: MatchResult(true, 1715f, 825f, 0.9)
+                    foundTpl.takeIf { it.found } ?: MatchResult(true, 1620f, 725f, 0.9)
                 } else null
             } finally {
                 tileFrame.recycle()
