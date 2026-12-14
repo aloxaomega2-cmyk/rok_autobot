@@ -167,23 +167,13 @@ fun MainScreen(
                         valueRange = 1f..9f,
                         steps = 7
                     )
-                    Text("Ветка Академии и тир войск")
+                    Text("Ветка Академии")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AcademyBranch.entries.forEach { branch ->
                             FilterChip(
                                 selected = accountConfig.academyBranch == branch,
                                 onClick = { onAccountConfigChange(accountConfig.copy(academyBranch = branch)) },
                                 label = { Text(branch.ruLabel) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TroopTier.entries.forEach { tier ->
-                            FilterChip(
-                                selected = accountConfig.troopTier == tier,
-                                onClick = { onAccountConfigChange(accountConfig.copy(troopTier = tier)) },
-                                label = { Text(tier.label) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
