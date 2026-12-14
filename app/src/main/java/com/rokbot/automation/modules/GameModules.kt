@@ -421,10 +421,21 @@ class GameModuleExecutor(
 
         // If the switch was left on before the bot started, restore it to OFF first.
         if (enabled) {
-            a11y.humanTap(985f, 407f)
-            delay(350L)
-            onLog("Автоисследование уже было включено — выключено")
-            return TaskOutcome.Success
+            if (!a11y.humanTap(985f, 407f)) {
+                return TaskOutcome.RetryLater(60_000L, "Не удалось выключить ранее включённое автоисследование")
+            }
+            delay(500L)
+            val offFrame = capture.captureSingleFrame()
+                ?: return TaskOutcome.RetryLater(60_000L, "Не удалось проверить выключение автоисследования")
+            val isOff = try {
+                isAutoExploreEnabled(offFrame) == false
+            } finally {
+                offFrame.recycle()
+            }
+            if (!isOff) {
+                return TaskOutcome.RetryLater(60_000L, "Не удалось подтвердить выключение автоисследования")
+            }
+            onLog("Предыдущее автоисследование выключено; запускаю короткий цикл")
         }
 
         // Briefly enable auto-exploration. The game continues the queued fog exploration
