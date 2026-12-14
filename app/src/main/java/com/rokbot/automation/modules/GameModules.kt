@@ -290,9 +290,19 @@ class GameModuleExecutor(
 
             val tileFrame = capture.captureSingleFrame() ?: continue
             val gatherBtn = try {
-                if (vision.hasText(tileFrame, ROI_GATHER_BTN, "Сбор")) {
-                    MatchResult(true, 1620f, 725f, 0.9)
-                } else null
+                // The debug crosshair can cover the word «Сбор». Confirm the
+                // resource-point card by its stable title and reserve fields,
+                // then use the fixed center of the blue action button.
+                val resourceCard = vision.hasText(
+                    tileFrame,
+                    Rect(1250, 250, 1650, 330),
+                    "Точка ресурсов"
+                ) && vision.hasText(
+                    tileFrame,
+                    Rect(1500, 400, 1950, 510),
+                    "Резервы"
+                )
+                if (resourceCard) MatchResult(true, 1620f, 725f, 0.9) else null
             } finally {
                 tileFrame.recycle()
             }
@@ -304,7 +314,7 @@ class GameModuleExecutor(
             }
 
             if (!a11y.humanTap(gatherBtn.centerX, gatherBtn.centerY)) {
-                return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Сбор»")
+                return TaskOutcome.RetryLater(60_000L, "Не удалось нажать кнопку сбора")
             }
             delay(850L)
 
@@ -323,8 +333,10 @@ class GameModuleExecutor(
             val marchFrame = capture.captureSingleFrame()
                 ?: return TaskOutcome.RetryLater(60_000L, "Нет окна отправки марша")
             try {
-                val marchRoi = Rect(1450, 870, 1850, 1010)
-                if (vision.hasText(marchFrame, marchRoi, "НА МАРШ")) {
+                if (vision.hasText(marchFrame, Rect(780, 20, 1620, 125), "Новые войска")) {
+                    // The orange «НА МАРШ» button is fixed in the supplied
+                    // troop screen; its variable timer and debug overlay make
+                    // OCR on the button label unreliable.
                     if (!a11y.humanTap(1630f, 950f)) {
                         return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «На марш»")
                     }
@@ -344,7 +356,7 @@ class GameModuleExecutor(
                     return TaskOutcome.Success
                 }
                 a11y.pressBack()
-                return TaskOutcome.RetryLater(60_000L, "Кнопка «На марш» не найдена")
+                return TaskOutcome.RetryLater(60_000L, "Окно «Новые войска» не подтверждено перед отправкой")
             } finally {
                 marchFrame.recycle()
             }
