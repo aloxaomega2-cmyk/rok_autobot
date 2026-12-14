@@ -328,6 +328,18 @@ class GameModuleExecutor(
                     if (!a11y.humanTap(1630f, 950f)) {
                         return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «На марш»")
                     }
+                    delay(850L)
+                    val dispatchFrame = capture.captureSingleFrame()
+                        ?: return TaskOutcome.RetryLater(60_000L, "Не удалось проверить отправку марша")
+                    val dispatched = try {
+                        !vision.hasText(dispatchFrame, Rect(780, 20, 1620, 125), "Новые войска") &&
+                            vision.findTemplate(dispatchFrame, "btn_city_home", 0.78).found
+                    } finally {
+                        dispatchFrame.recycle()
+                    }
+                    if (!dispatched) {
+                        return TaskOutcome.RetryLater(90_000L, "После нажатия «На марш» не подтверждён возврат на карту")
+                    }
                     onLog("Отправлен сбор: ${resType.ruLabel} (ур.${config.targetTileLevel})")
                     return TaskOutcome.Success
                 }
