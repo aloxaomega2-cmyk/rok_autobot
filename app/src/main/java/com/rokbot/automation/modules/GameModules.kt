@@ -31,7 +31,6 @@ class GameModuleExecutor(
         onLog: (String) -> Unit
     ): TaskOutcome {
         return when (module) {
-            ModuleType.BASE_HELP -> runBaseHelpAndCollect(onLog)
             ModuleType.BUILDING -> runBuildingUpgrade(onLog)
             ModuleType.TROOP_TRAINING -> runTroopTraining(config, onLog)
             ModuleType.RESOURCE_GATHERING -> runResourceGathering(config, onLog)
@@ -39,27 +38,6 @@ class GameModuleExecutor(
             ModuleType.FOG_EXPLORATION -> runFogExploration(onLog)
             ModuleType.SWITCH_ACCOUNT -> runAccountSwitch(config.accountId.opposite(), rokPackage, onLog)
         }
-    }
-
-    private suspend fun runBaseHelpAndCollect(onLog: (String) -> Unit): TaskOutcome {
-        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
-        ensureInCity(a11y)
-
-        val frame = capture.captureSingleFrame() ?: return TaskOutcome.RetryLater(60_000L, "Пустой кадр")
-        try {
-            // Alliance help is intentionally disabled; only collect visible city bonus bubbles.
-            val bubbleKeys = listOf("bubble_food", "bubble_wood", "bubble_stone", "bubble_gold")
-            for (key in bubbleKeys) {
-                val res = vision.findTemplate(frame, key, 0.80)
-                if (res.found) {
-                    a11y.humanTap(res.centerX, res.centerY)
-                    delay(250L)
-                }
-            }
-        } finally {
-            frame.recycle()
-        }
-        return TaskOutcome.Success
     }
 
     private suspend fun runBuildingUpgrade(onLog: (String) -> Unit): TaskOutcome {
