@@ -367,19 +367,32 @@ class GameModuleExecutor(
                 if (!a11y.humanTap(nodeX, nodeY)) continue
                 delay(350L)
                 val detailFrame = capture.captureSingleFrame() ?: continue
-                val candidate = try {
-                    vision.findTemplate(
+                val candidateAndState = try {
+                    val candidate = vision.findTemplate(
                         detailFrame,
                         "btn_research_start",
                         0.80,
                         Rect(1450, 680, 2150, 1030)
                     )
+                    val detailOpen = vision.hasText(
+                        detailFrame,
+                        Rect(1150, 240, 1550, 330),
+                        "Уровень"
+                    )
+                    candidate to detailOpen
                 } finally {
                     detailFrame.recycle()
                 }
-                if (candidate.found) {
-                    startBtn = candidate
+                if (candidateAndState.first.found) {
+                    startBtn = candidateAndState.first
                     break@scan
+                }
+                // A locked/completed node can still open its own detail card.
+                // Close that card before probing another node; do not close the
+                // Academy tree when a tap landed on empty background.
+                if (candidateAndState.second) {
+                    a11y.humanTap(1870f, 120f)
+                    delay(300L)
                 }
             }
         }
@@ -398,8 +411,7 @@ class GameModuleExecutor(
         val verifyFrame = capture.captureSingleFrame()
             ?: return TaskOutcome.RetryLater(60_000L, "Исследование запущено, но экран не удалось проверить")
         val started = try {
-            vision.findTemplate(verifyFrame, "icon_research_in_progress", 0.78).found ||
-                vision.hasText(verifyFrame, ROI_ACADEMY_TITLE, "Осталось")
+            !vision.hasText(verifyFrame, Rect(1450, 680, 2150, 1030), "ИЗУЧИТЬ")
         } finally {
             verifyFrame.recycle()
         }
