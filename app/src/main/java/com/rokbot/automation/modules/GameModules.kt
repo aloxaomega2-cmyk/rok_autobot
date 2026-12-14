@@ -331,9 +331,10 @@ class GameModuleExecutor(
             return TaskOutcome.RetryLater(60_000L, "Не удалось открыть Академию")
         }
         delay(700L)
-        // Open the building action panel using the same relative control used by the
-        // supplied city screenshot, then capture a fresh frame before inspecting it.
-        if (!a11y.humanTap(academy.centerX + 90f, academy.centerY - 40f)) {
+        // The supplied selected-Academy screenshot places the blue flask action
+        // at this fixed lower-right city control. Verify the resulting Academy
+        // tabs below before touching any technology node.
+        if (!a11y.humanTap(1785f, 600f)) {
             return TaskOutcome.RetryLater(60_000L, "Не удалось открыть окно Академии")
         }
         delay(900L)
