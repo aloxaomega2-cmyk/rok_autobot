@@ -414,38 +414,45 @@ class GameModuleExecutor(
             return TaskOutcome.Success
         }
 
-        val techFrame = capture.captureSingleFrame()
-            ?: return TaskOutcome.RetryLater(60_000L, "Нет дерева технологий")
-        val available = try {
-            vision.findTemplate(techFrame, "node_tech_available", 0.80)
-        } finally {
-            techFrame.recycle()
-        }
-        if (!available.found) {
-            return TaskOutcome.RetryLater(
-                180_000L,
-                "Не найден доступный узел технологии; исследование не запускалось"
-            )
-        }
-        if (!a11y.humanTap(available.centerX, available.centerY)) {
-            return TaskOutcome.RetryLater(60_000L, "Не удалось выбрать технологию")
-        }
-        delay(650L)
+        // Technology cards differ across branches and account progress. Probe the
+        // visible node positions and accept only a node whose details expose the
+        // actual blue «ИЗУЧИТЬ» action. This avoids a brittle one-technology template.
+        val nodeXs = listOf(520f, 900f, 1350f, 1780f, 2110f)
+        val nodeYs = listOf(360f, 610f, 860f)
+        var startBtn: MatchResult? = null
 
-        val confirmFrame = capture.captureSingleFrame()
-            ?: return TaskOutcome.RetryLater(60_000L, "Нет окна запуска исследования")
-        val startBtn = try {
-            vision.findTemplate(confirmFrame, "btn_research_start", 0.80)
-        } finally {
-            confirmFrame.recycle()
+        scan@ for (nodeY in nodeYs) {
+            for (nodeX in nodeXs) {
+                if (!a11y.humanTap(nodeX, nodeY)) continue
+                delay(350L)
+                val detailFrame = capture.captureSingleFrame() ?: continue
+                val candidate = try {
+                    vision.findTemplate(
+                        detailFrame,
+                        "btn_research_start",
+                        0.80,
+                        Rect(1450, 680, 2150, 1030)
+                    )
+                } finally {
+                    detailFrame.recycle()
+                }
+                if (candidate.found) {
+                    startBtn = candidate
+                    break@scan
+                }
+            }
         }
-        if (!startBtn.found) {
-            return TaskOutcome.RetryLater(120_000L, "Кнопка «Изучить» не найдена")
-        }
-        if (!a11y.humanTap(startBtn.centerX, startBtn.centerY)) {
+
+        val researchButton = startBtn
+            ?: return TaskOutcome.RetryLater(
+                180_000L,
+                "На видимых узлах не найдена доступная технология с кнопкой «Изучить»"
+            )
+
+        if (!a11y.humanTap(researchButton.centerX, researchButton.centerY)) {
             return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «Изучить»")
         }
-        delay(700L)
+        delay(800L)
 
         val verifyFrame = capture.captureSingleFrame()
             ?: return TaskOutcome.RetryLater(60_000L, "Исследование запущено, но экран не удалось проверить")
