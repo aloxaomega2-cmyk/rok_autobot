@@ -510,8 +510,22 @@ class GameModuleExecutor(
             return TaskOutcome.RetryLater(60_000L, "Не удалось подтвердить включение автоисследования")
         }
 
-        a11y.humanTap(985f, 407f)
-        delay(350L)
+        if (!a11y.humanTap(985f, 407f)) {
+            return TaskOutcome.RetryLater(60_000L, "Не удалось выключить автоисследование после короткого запуска")
+        }
+        delay(450L)
+
+        val finalScoutFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(60_000L, "Не удалось проверить выключение автоисследования")
+        val isNowOff = try {
+            isAutoExploreEnabled(finalScoutFrame) == false
+        } finally {
+            finalScoutFrame.recycle()
+        }
+        if (!isNowOff) {
+            return TaskOutcome.RetryLater(60_000L, "После короткого запуска не подтверждено выключение автоисследования")
+        }
+
         onLog("Автоисследование включено на 3 секунды и выключено; разведка продолжится в фоне")
         return TaskOutcome.Success
     }
