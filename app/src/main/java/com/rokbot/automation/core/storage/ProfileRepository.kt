@@ -64,10 +64,6 @@ class ProfileRepository(context: Context) {
             AcademyBranch.valueOf(prefs.getString("academy_branch", default.academyBranch.name)!!)
         }.getOrDefault(default.academyBranch)
 
-        val tier = runCatching {
-            TroopTier.valueOf(prefs.getString("troop_tier", default.troopTier.name)!!)
-        }.getOrDefault(default.troopTier)
-
         val intervals = ModuleType.entries.associateWith { module ->
             prefs.getLong("interval_${module.name}", module.defaultIntervalSec)
         }
@@ -78,7 +74,6 @@ class ProfileRepository(context: Context) {
             resourcePriority = resOrder,
             targetTileLevel = prefs.getInt("tile_level", default.targetTileLevel),
             academyBranch = branch,
-            troopTier = tier,
             moduleIntervalsSec = intervals
         )
     }
@@ -89,7 +84,6 @@ class ProfileRepository(context: Context) {
             .putString("res_priority", config.resourcePriority.joinToString(",") { it.name })
             .putInt("tile_level", config.targetTileLevel)
             .putString("academy_branch", config.academyBranch.name)
-            .putString("troop_tier", config.troopTier.name)
         config.moduleIntervalsSec.forEach { (module, sec) ->
             editor.putLong("interval_${module.name}", sec)
         }
