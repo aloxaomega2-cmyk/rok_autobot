@@ -98,7 +98,12 @@ class GameModuleExecutor(
             520f to 440f, 860f to 440f, 1200f to 440f, 1540f to 440f, 1880f to 440f,
             520f to 660f, 860f to 660f, 1200f to 660f, 1540f to 660f, 1880f to 660f
         )
-        val buildingTitleRoi = Rect(400, 250, 1800, 700)
+        val buildingTitleRegions = listOf(
+            Rect(780, 390, 1300, 520) to (1230f to 855f),   // Казармы -> infantry
+            Rect(550, 480, 1020, 630) to (1000f to 900f),   // Стрельбище -> archery
+            Rect(1370, 490, 1850, 630) to (1790f to 955f),  // Стойла -> cavalry
+            Rect(1330, 340, 1850, 470) to (1780f to 810f)  // Мастерская -> siege
+        )
         val trainingButtonRoi = Rect(1550, 820, 1900, 930)
 
         for ((x, y) in scanPoints) {
@@ -107,13 +112,15 @@ class GameModuleExecutor(
 
             val cityFrame = capture.captureSingleFrame() ?: continue
             val actionPoint = try {
-                val title = vision.readTextInRoi(cityFrame, buildingTitleRoi)
-                when {
-                    title.contains("Казармы", ignoreCase = true) -> 1230f to 855f
-                    title.contains("Стрельбище", ignoreCase = true) -> 1000f to 900f
-                    title.contains("Стойла", ignoreCase = true) -> 1790f to 955f
-                    title.contains("Мастерская", ignoreCase = true) -> 1780f to 810f
-                    else -> null
+                buildingTitleRegions.firstNotNullOfOrNull { (roi, point) ->
+                    val title = vision.readTextInRoi(cityFrame, roi)
+                    val matches = when (point) {
+                        1230f to 855f -> title.contains("Казармы", ignoreCase = true)
+                        1000f to 900f -> title.contains("Стрельбище", ignoreCase = true)
+                        1790f to 955f -> title.contains("Стойла", ignoreCase = true)
+                        else -> title.contains("Мастерская", ignoreCase = true)
+                    }
+                    if (matches) point else null
                 }
             } finally {
                 cityFrame.recycle()
