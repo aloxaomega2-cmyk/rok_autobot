@@ -185,40 +185,83 @@ class GameModuleExecutor(
         val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
         ensureOnWorldMap(a11y)
 
-        // Open the game's map-search menu (magnifying glass below the quest panel).
-        if (!a11y.humanTap(140f, 790f)) {
-            return TaskOutcome.RetryLater(60_000L, "Не удалось открыть поиск ресурсов")
+        var searchMenuOpen = false
+        suspend fun ensureSearchMenu(): Boolean {
+            if (searchMenuOpen) return true
+            if (!a11y.humanTap(140f, 790f)) return false
+            delay(650L)
+            val frame = capture.captureSingleFrame() ?: return false
+            val valid = try {
+                val text = vision.readTextInRoi(frame, Rect(450, 850, 1950, 1060))
+                text.contains("Лагерь", ignoreCase = true) ||
+                    text.contains("Залежи", ignoreCase = true) ||
+                    text.contains("Пашня", ignoreCase = true) ||
+                    text.contains("Ферма", ignoreCase = true)
+            } finally {
+                frame.recycle()
+            }
+            searchMenuOpen = valid
+            return valid
         }
-        delay(650L)
 
-        val searchMenuFrame = capture.captureSingleFrame()
-            ?: return TaskOutcome.RetryLater(60_000L, "Нет меню поиска ресурсов")
-        val visibleResourceMenu = try {
-            vision.readTextInRoi(searchMenuFrame, Rect(450, 850, 1950, 1060))
-        } finally {
-            searchMenuFrame.recycle()
-        }
-        if (!visibleResourceMenu.contains("Лагерь", ignoreCase = true) &&
-            !visibleResourceMenu.contains("Залежи", ignoreCase = true)) {
-            return TaskOutcome.RetryLater(90_000L, "Меню выбора ресурсных точек не подтверждено")
+        fun locateResourceOption(frame: Bitmap, type: ResourceType): Float? {
+            val centers = listOf(620f, 910f, 1190f, 1490f, 1790f)
+            for (x in centers) {
+                val label = vision.readTextInRoi(
+                    frame,
+                    Rect((x - 140f).toInt(), 950, (x + 140f).toInt(), 1070)
+                )
+                val matches = when (type) {
+                    ResourceType.FOOD -> label.contains("Пашня", ignoreCase = true) ||
+                        label.contains("Ферма", ignoreCase = true) ||
+                        label.contains("Поля", ignoreCase = true)
+                    ResourceType.WOOD -> label.contains("Лагерь", ignoreCase = true) ||
+                        label.contains("дровосек", ignoreCase = true)
+                    ResourceType.STONE -> label.contains("камня", ignoreCase = true)
+                    ResourceType.GOLD -> label.contains("золота", ignoreCase = true)
+                }
+                if (matches) return x
+            }
+            return null
         }
 
         for (resType in config.resourcePriority) {
-            // These are the resource categories visibly present in the supplied
-            // search-menu screenshot. Food/cropland is not visible in that menu
-            // capture, so it is skipped rather than clicking an unrelated HUD icon.
-            val option = when (resType) {
-                ResourceType.WOOD -> Triple(1190f, 940f, "Лагерь")
-                ResourceType.STONE -> Triple(1490f, 940f, "Залежи камня")
-                ResourceType.GOLD -> Triple(1790f, 940f, "Залежи золота")
-                ResourceType.FOOD -> null
-            } ?: continue
+            if (!ensureSearchMenu()) {
+                return TaskOutcome.RetryLater(90_000L, "Не удалось подтвердить меню поиска ресурсов")
+            }
 
-            if (!visibleResourceMenu.contains(option.third, ignoreCase = true)) continue
-            if (!a11y.humanTap(option.first, option.second)) continue
+            var optionX: Float? = null
+            var menuFrame = capture.captureSingleFrame()
+                ?: return TaskOutcome.RetryLater(60_000L, "Нет меню выбора ресурсной точки")
+            try {
+                optionX = locateResourceOption(menuFrame, resType)
+            } finally {
+                menuFrame.recycle()
+            }
+
+            // Some game layouts place Cropland outside the initially visible
+            // category strip. Try both horizontal directions and accept it only
+            // when OCR actually reads the farm label at one of the icon slots.
+            if (optionX == null && resType == ResourceType.FOOD) {
+                for ((startX, endX) in listOf(650f to 1800f, 1800f to 650f)) {
+                    a11y.humanSwipe(startX, 940f, endX, 940f)
+                    delay(350L)
+                    val scrolledFrame = capture.captureSingleFrame() ?: continue
+                    optionX = try {
+                        locateResourceOption(scrolledFrame, ResourceType.FOOD)
+                    } finally {
+                        scrolledFrame.recycle()
+                    }
+                    if (optionX != null) break
+                }
+            }
+
+            if (optionX == null) continue
+            if (!a11y.humanTap(optionX, 940f)) continue
             delay(450L)
 
-            val findBtnFrame = capture.captureSingleFrame() ?: continue
+            val findBtnFrame = capture.captureSingleFrame()
+                ?: return TaskOutcome.RetryLater(60_000L, "Нет окна поиска ресурсной точки")
             val searchClicked = try {
                 adjustTileLevelIfNeeded(a11y, findBtnFrame, config.targetTileLevel)
                 val searchBtn = vision.findTemplate(findBtnFrame, "btn_map_search_go", 0.80)
@@ -232,14 +275,17 @@ class GameModuleExecutor(
 
             if (!searchClicked) {
                 a11y.pressBack()
+                searchMenuOpen = false
                 delay(350L)
                 continue
             }
+            searchMenuOpen = false
             delay(1300L)
 
-            // The search result is centered on the map. Tap the node itself,
-            // then require its information card to expose the common «Сбор» action.
-            if (!a11y.humanTap(1160f, 460f)) continue
+            if (!a11y.humanTap(1160f, 460f)) {
+                a11y.pressBack()
+                continue
+            }
             delay(650L)
 
             val tileFrame = capture.captureSingleFrame() ?: continue
