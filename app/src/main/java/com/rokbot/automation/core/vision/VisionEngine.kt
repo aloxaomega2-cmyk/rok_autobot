@@ -61,7 +61,7 @@ class VisionEngine(private val context: Context) {
             Log.i(TAG, "YOLO model not imported yet")
             return
         }
-        runCatching { YoloDetector(modelFile) }
+        runCatching { YoloModelRegistry.get() ?: YoloModelRegistry.load(modelFile) }
             .onSuccess { yoloDetector = it; Log.i(TAG, "YOLO detector ready") }
             .onFailure { Log.e(TAG, "YOLO model load failed", it) }
     }
@@ -266,7 +266,6 @@ class VisionEngine(private val context: Context) {
             lastYoloBitmap = null
             lastYoloDetections = emptyList()
         }
-        yoloDetector?.close()
         yoloDetector = null
         synchronized(tessLock) {
             tessApi?.recycle()
