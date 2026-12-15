@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.rokbot.automation.core.model.*
 import com.rokbot.automation.core.vision.YoloDetection
+import com.rokbot.automation.core.vision.GemFieldAnalyzer
+import kotlin.math.roundToInt
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -41,6 +43,13 @@ fun MainScreen(
     onPickVisionImage: () -> Unit,
     onRunVisionTest: () -> Unit
 ) {
+    val gemField = remember(visionDetections) {
+        GemFieldAnalyzer.analyze(visionDetections)
+    }
+    val gemRecommendation = remember(gemField, accountConfig.maxGemGatherMarches) {
+        GemFieldAnalyzer.recommend(gemField, accountConfig.maxGemGatherMarches)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -121,6 +130,27 @@ fun MainScreen(
                     }
                     if (visionPreview != null) {
                         Text("Обнаружено объектов: ${visionDetections.size}")
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "Гемы: ${gemField.gemCount} (дальний масштаб: ${gemField.distantGems.size}, приближённый: ${gemField.zoomedGems.size})",
+                                color = Color(0xFFB8E986),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Марши: собирают ${gemField.marches.farming} • идут ${gemField.marches.marching} • свободны ${gemField.marches.idle} • домой ${gemField.marches.returning} • атака ${gemField.marches.attacking}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Кнопки: «В город» ${gemField.cityButtonCount} • «Найти» ${gemField.findButtonCount} • «Сбор» ${gemField.gatherButtonCount}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                "Рекомендация: ${gemRecommendation.title}",
+                                color = if (gemRecommendation == com.rokbot.automation.core.vision.GemNextStep.TARGET_GEM)
+                                    Color(0xFFB8E986) else Color.LightGray,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                         Image(
                             bitmap = visionPreview.asImageBitmap(),
                             contentDescription = "Результат YOLO",
@@ -208,6 +238,56 @@ fun MainScreen(
                             )
                         }
                     }
+                }
+            }
+
+            item {
+                SectionCard("Походы для гемосбора") {
+                    Text(
+                        "Всего походов в аккаунте: ${accountConfig.totalMarchSlots}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = accountConfig.totalMarchSlots.coerceIn(1, 7).toFloat(),
+                        onValueChange = { raw ->
+                            val total = raw.roundToInt().coerceIn(1, 7)
+                            onAccountConfigChange(
+                                accountConfig.copy(
+                                    totalMarchSlots = total,
+                                    maxGemGatherMarches = accountConfig.maxGemGatherMarches.coerceAtMost(total)
+                                )
+                            )
+                        },
+                        valueRange = 1f..7f,
+                        steps = 5
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Одновременно на гемах: ${accountConfig.maxGemGatherMarches.coerceIn(1, accountConfig.totalMarchSlots.coerceIn(1, 7))}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (accountConfig.totalMarchSlots.coerceIn(1, 7) > 1) {
+                        Slider(
+                            value = accountConfig.maxGemGatherMarches
+                                .coerceIn(1, accountConfig.totalMarchSlots.coerceIn(1, 7)).toFloat(),
+                            onValueChange = { raw ->
+                                val maxGather = raw.roundToInt().coerceIn(
+                                    1,
+                                    accountConfig.totalMarchSlots.coerceIn(1, 7)
+                                )
+                                onAccountConfigChange(accountConfig.copy(maxGemGatherMarches = maxGather))
+                            },
+                            valueRange = 1f..accountConfig.totalMarchSlots.coerceIn(1, 7).toFloat(),
+                            steps = (accountConfig.totalMarchSlots.coerceIn(1, 7) - 2).coerceAtLeast(0)
+                        )
+                    } else {
+                        Text("При одном походе лимит гемосбора автоматически равен одному.", color = Color.Gray)
+                    }
+                    Text(
+                        "Возвращающиеся марши считаются занятыми до появления статуса «Свободен».",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray
+                    )
                 }
             }
 
