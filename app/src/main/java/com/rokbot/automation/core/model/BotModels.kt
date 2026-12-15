@@ -25,7 +25,7 @@ enum class ModuleType(val title: String, val defaultIntervalSec: Long, val prior
     BUILDING("Строительство зданий", 600L, 90),
     TROOP_TRAINING("Обучение войск", 480L, 85),
     ACADEMY_RESEARCH("Академия (Технологии)", 900L, 80),
-    RESOURCE_GATHERING("Фарм на мировой карте", 300L, 75),
+    RESOURCE_GATHERING("Гемосбор (проверка и наблюдение)", 15L, 100),
     FOG_EXPLORATION("Исследование тумана", 420L, 60),
     SWITCH_ACCOUNT("Смена аккаунта", 3600L, 10)
 }
@@ -45,11 +45,7 @@ enum class AcademyBranch(val ruLabel: String) {
 data class AccountConfig(
     val accountId: AccountId,
     val enabledModules: Set<ModuleType> = setOf(
-        ModuleType.BUILDING,
-        ModuleType.TROOP_TRAINING,
-        ModuleType.RESOURCE_GATHERING,
-        ModuleType.ACADEMY_RESEARCH,
-        ModuleType.FOG_EXPLORATION
+        ModuleType.RESOURCE_GATHERING
     ),
     val resourcePriority: List<ResourceType> = listOf(
         ResourceType.STONE,
