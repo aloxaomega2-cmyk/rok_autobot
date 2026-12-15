@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, gem-bot-11class-android ]
     tags: [ "v*" ]
   pull_request:
     branches: [ main, master ]
