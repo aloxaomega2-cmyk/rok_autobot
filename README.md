@@ -20,3 +20,10 @@
 
 ## Настройка шаблонов OpenCV
 Перед боевым запуском добавьте эталонные PNG-кропы элементов интерфейса (из скриншота 2400×1080) в `app/src/main/assets/templates/` согласно списку в `app/src/main/assets/templates/README.md`.
+
+
+## YOLO neural vision (Android)
+
+The app now includes an ONNX Runtime detector and a screenshot test panel. The model is imported on the phone from **Нейросетевое зрение • YOLO → Загрузить ONNX**; it is not bundled into the repository. The current uploaded model metadata identifies it as YOLO11s, 960×960, 32 classes. See [docs/YOLO_ANDROID.md](docs/YOLO_ANDROID.md) for import and testing instructions.
+
+YOLO detections are used for mapped UI targets when the model has been imported. Existing OpenCV template matching and OCR remain as fallback mechanisms. Validate each game workflow in-game before relying on it.
