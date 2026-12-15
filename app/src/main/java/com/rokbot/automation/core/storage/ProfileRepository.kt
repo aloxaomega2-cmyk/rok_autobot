@@ -76,6 +76,7 @@ class ProfileRepository(context: Context) {
             totalMarchSlots = prefs.getInt("total_march_slots", default.totalMarchSlots).coerceIn(1, 7),
             maxGemGatherMarches = prefs.getInt("max_gem_gather_marches", default.maxGemGatherMarches)
                 .coerceIn(1, prefs.getInt("total_march_slots", default.totalMarchSlots).coerceIn(1, 7)),
+            enableGemDispatch = prefs.getBoolean("enable_gem_dispatch", default.enableGemDispatch),
             academyBranch = branch,
             moduleIntervalsSec = intervals
         )
@@ -91,6 +92,7 @@ class ProfileRepository(context: Context) {
                 "max_gem_gather_marches",
                 config.maxGemGatherMarches.coerceIn(1, config.totalMarchSlots.coerceIn(1, 7))
             )
+            .putBoolean("enable_gem_dispatch", config.enableGemDispatch)
             .putString("academy_branch", config.academyBranch.name)
         config.moduleIntervalsSec.forEach { (module, sec) ->
             editor.putLong("interval_${module.name}", sec)
