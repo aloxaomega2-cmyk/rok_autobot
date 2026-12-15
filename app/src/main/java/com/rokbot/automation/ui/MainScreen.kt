@@ -213,7 +213,7 @@ fun MainScreen(
 
             item {
                 SectionCard("Модули (${accountConfig.accountId.displayName})") {
-                    ModuleType.entries.filter { it != ModuleType.SWITCH_ACCOUNT }.forEach { module ->
+                    ModuleType.entries.filter { it == ModuleType.RESOURCE_GATHERING }.forEach { module ->
                         val enabled = module in accountConfig.enabledModules
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
