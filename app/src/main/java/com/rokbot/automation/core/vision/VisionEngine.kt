@@ -183,6 +183,114 @@ class VisionEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Locate a visible UI label and return its center in the app's normalized
+     * 2400x1080 coordinate space. Uses Tesseract hOCR word boxes rather than
+     * a YOLO class, so rare labels such as "Сбор" do not depend on detector recall.
+     */
+    fun findTextMatch(
+        screenshot: Bitmap,
+        expectedText: String,
+        roiBase2400: Rect? = null,
+        minWordConfidence: Int = 45
+    ): MatchResult {
+        val api = tessApi ?: return MatchResult(false)
+        val expected = normalizeOcrText(expectedText)
+        if (expected.isBlank()) return MatchResult(false)
+
+        val roi = roiBase2400?.let { scaleRoi(it, screenshot.width, screenshot.height) }
+        if (roi != null && (roi.width() <= 4 || roi.height() <= 4)) {
+            return MatchResult(false)
+        }
+
+        val input = if (roi == null) {
+            screenshot
+        } else {
+            Bitmap.createBitmap(screenshot, roi.left, roi.top, roi.width(), roi.height())
+        }
+        val offsetX = roi?.left ?: 0
+        val offsetY = roi?.top ?: 0
+
+        return try {
+            val hocr = synchronized(tessLock) {
+                api.setVariable("tessedit_char_whitelist", "")
+                api.setImage(input)
+                api.getHOCRText(0).orEmpty()
+            }
+
+            val words = Regex("(?is)<span\\b([^>]*)>(.*?)</span>")
+                .findAll(hocr)
+                .mapNotNull { match ->
+                    val attributes = match.groupValues[1]
+                    if (!attributes.contains("ocrx_word", ignoreCase = true)) return@mapNotNull null
+                    val bbox = Regex("""bbox\\s+(-?\\d+)\\s+(-?\\d+)\\s+(-?\\d+)\\s+(-?\\d+)""")
+                        .find(attributes) ?: return@mapNotNull null
+                    val text = match.groupValues[2]
+                        .replace(Regex("<[^>]+>"), "")
+                        .replace("&amp;", "&")
+                        .replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .trim()
+                    val confidence = Regex("""x_wconf\\s+(\\d+)""")
+                        .find(attributes)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val normalized = normalizeOcrText(text)
+                    if (normalized.isBlank() || confidence < minWordConfidence) return@mapNotNull null
+
+                    OcrWordBox(
+                        text = normalized,
+                        left = bbox.groupValues[1].toInt(),
+                        top = bbox.groupValues[2].toInt(),
+                        right = bbox.groupValues[3].toInt(),
+                        bottom = bbox.groupValues[4].toInt(),
+                        confidence = confidence
+                    )
+                }
+                .toList()
+
+            if (words.isEmpty()) return MatchResult(false)
+
+            val expectedWordCount = expectedText.trim().split(Regex("\\s+")).size.coerceAtLeast(1)
+            val candidates = ArrayList<MatchResult>()
+            for (start in 0..(words.size - expectedWordCount).coerceAtLeast(-1)) {
+                if (start + expectedWordCount > words.size) continue
+                val group = words.subList(start, start + expectedWordCount)
+                val combined = group.joinToString("") { it.text }
+                if (combined != expected) continue
+
+                val left = offsetX + group.minOf { it.left }
+                val top = offsetY + group.minOf { it.top }
+                val right = offsetX + group.maxOf { it.right }
+                val bottom = offsetY + group.maxOf { it.bottom }
+                val averageConfidence = group.map { it.confidence }.average() / 100.0
+
+                candidates += MatchResult(
+                    found = true,
+                    centerX = ((left + right) / 2f) / screenshot.width * 2400f,
+                    centerY = ((top + bottom) / 2f) / screenshot.height * 1080f,
+                    confidence = averageConfidence
+                )
+            }
+            candidates.maxByOrNull { it.confidence } ?: MatchResult(false)
+        } catch (e: Exception) {
+            Log.e(TAG, "OCR text-location error for '$expectedText'", e)
+            MatchResult(false)
+        } finally {
+            if (input !== screenshot) input.recycle()
+        }
+    }
+
+    private data class OcrWordBox(
+        val text: String,
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int,
+        val confidence: Int
+    )
+
+    private fun normalizeOcrText(value: String): String =
+        value.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]"), "")
+
     fun readTextInRoi(
         screenshot: Bitmap,
         roiBase2400: Rect,
