@@ -59,6 +59,7 @@ class YoloDetector(modelFile: File) : AutoCloseable {
         outputName = session.outputNames.first()
     }
 
+    @Synchronized
     fun detect(
         bitmap: Bitmap,
         confidenceThreshold: Float = 0.25f,
