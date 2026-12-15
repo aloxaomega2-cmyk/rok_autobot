@@ -118,6 +118,23 @@ class MainActivity : ComponentActivity() {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
+        val savedModel = File(filesDir, "models/rok_detector.onnx")
+        if (savedModel.exists()) {
+            visionModelStatus = "Найдена сохранённая модель..."
+            lifecycleScope.launch {
+                try {
+                    val loaded = withContext(Dispatchers.IO) {
+                        YoloModelRegistry.get() ?: YoloModelRegistry.load(savedModel)
+                    }
+                    yoloDetector = loaded
+                    visionModelStatus = "Готова • YOLO11s • 32 класса • 960×960"
+                } catch (e: Exception) {
+                    visionModelStatus = "Ошибка загрузки сохранённой модели"
+                    visionError = e.message ?: "Не удалось открыть сохранённую модель"
+                }
+            }
+        }
+
         setContent {
             AmoledTheme {
                 var global by remember { mutableStateOf(repo.loadGlobalSettings()) }
