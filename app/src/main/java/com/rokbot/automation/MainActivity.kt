@@ -19,6 +19,7 @@ import com.rokbot.automation.core.input.BotAccessibilityService
 import com.rokbot.automation.core.storage.ProfileRepository
 import com.rokbot.automation.core.vision.YoloDetection
 import com.rokbot.automation.core.vision.YoloDetector
+import com.rokbot.automation.core.vision.YoloModelRegistry
 import com.rokbot.automation.service.BotForegroundService
 import com.rokbot.automation.ui.MainScreen
 import com.rokbot.automation.ui.theme.AmoledTheme
@@ -70,7 +71,7 @@ class MainActivity : ComponentActivity() {
                         contentResolver.openInputStream(uri)?.use { input ->
                             FileOutputStream(modelFile).use { output -> input.copyTo(output) }
                         } ?: error("Не удалось открыть выбранный файл")
-                        YoloDetector(modelFile)
+                        YoloModelRegistry.load(modelFile)
                     }
                     yoloDetector?.close()
                     yoloDetector = loaded
@@ -209,7 +210,6 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        yoloDetector?.close()
         visionSourceBitmap?.recycle()
         visionPreview?.recycle()
         super.onDestroy()
