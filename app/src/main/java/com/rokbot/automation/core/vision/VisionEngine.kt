@@ -224,7 +224,7 @@ class VisionEngine(private val context: Context) {
                 .mapNotNull { match ->
                     val attributes = match.groupValues[1]
                     if (!attributes.contains("ocrx_word", ignoreCase = true)) return@mapNotNull null
-                    val bbox = Regex("""bbox\s+(-?\d+)\\s+(-?\d+)\\s+(-?\d+)\\s+(-?\d+)""")
+                    val bbox = Regex("""bbox\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)""")
                         .find(attributes) ?: return@mapNotNull null
                     val text = match.groupValues[2]
                         .replace(Regex("<[^>]+>"), "")
@@ -232,7 +232,7 @@ class VisionEngine(private val context: Context) {
                         .replace("&lt;", "<")
                         .replace("&gt;", ">")
                         .trim()
-                    val confidence = Regex("""x_wconf\s+(\\d+)""")
+                    val confidence = Regex("""x_wconf\s+(\d+)""")
                         .find(attributes)?.groupValues?.get(1)?.toIntOrNull() ?: 0
                     val normalized = normalizeOcrText(text)
                     if (normalized.isBlank() || confidence < minWordConfidence) return@mapNotNull null
