@@ -26,11 +26,28 @@ class VisionEngine(private val context: Context) {
     companion object {
         private const val TAG = "VisionEngine"
         private const val DEFAULT_THRESHOLD = 0.82
+        private val TEMPLATE_TO_YOLO = mapOf(
+            "btn_city_home" to "go citi",
+            "btn_map_world" to "world",
+            "btn_map_search_go" to "search",
+            "building_academy" to "teach home",
+            "building_scout_camp" to "scout home",
+            "btn_upgrade_go" to "go build",
+            "btn_research_start" to "go teach",
+            "btn_train_confirm" to "train",
+            "btn_profile_settings" to "setteing",
+            "btn_settings_characters" to "go next accaunt",
+            "btn_confirm_yes" to "start",
+            "btn_level_plus" to "lvl up"
+        )
     }
 
     private val templateCache = HashMap<String, Mat>()
     private var tessApi: TessBaseAPI? = null
     private var yoloDetector: YoloDetector? = null
+    private val yoloCacheLock = Any()
+    private var lastYoloBitmap: Bitmap? = null
+    private var lastYoloDetections: List<YoloDetection> = emptyList()
     private val tessLock = Any()
 
     init {
@@ -54,10 +71,32 @@ class VisionEngine(private val context: Context) {
     fun detectObjects(
         screenshot: Bitmap,
         confidenceThreshold: Float = 0.25f
-    ): List<YoloDetection> {
-        return runCatching {
+    ): List<YoloDetection> = synchronized(yoloCacheLock) {
+        if (lastYoloBitmap === screenshot) {
+            return@synchronized lastYoloDetections.filter { it.confidence >= confidenceThreshold }
+        }
+        val found = runCatching {
             yoloDetector?.detect(screenshot, confidenceThreshold) ?: emptyList()
         }.onFailure { Log.e(TAG, "YOLO detection failed", it) }.getOrDefault(emptyList())
+        lastYoloBitmap = screenshot
+        lastYoloDetections = found
+        found
+    }
+
+    fun findObject(
+        screenshot: Bitmap,
+        label: String,
+        confidenceThreshold: Float = 0.25f
+    ): MatchResult {
+        val detection = detectObjects(screenshot, confidenceThreshold)
+            .filter { it.label.equals(label, ignoreCase = true) }
+            .maxByOrNull { it.confidence } ?: return MatchResult(false)
+        return MatchResult(
+            found = true,
+            centerX = detection.bounds.centerX() / screenshot.width * 2400f,
+            centerY = detection.bounds.centerY() / screenshot.height * 1080f,
+            confidence = detection.confidence.toDouble()
+        )
     }
 
     private fun initTesseract() {
@@ -90,6 +129,11 @@ class VisionEngine(private val context: Context) {
         threshold: Double = DEFAULT_THRESHOLD,
         roiBase2400: Rect? = null
     ): MatchResult {
+        val yoloLabel = TEMPLATE_TO_YOLO[templateKey]
+        if (yoloLabel != null && yoloDetector != null) {
+            val neuralMatch = findObject(screenshot, yoloLabel, 0.25f)
+            if (neuralMatch.found) return neuralMatch
+        }
         val templateMat = loadTemplateMat(templateKey) ?: return MatchResult(false)
         val fullMat = Mat()
         var workingMat: Mat? = null
@@ -218,6 +262,10 @@ class VisionEngine(private val context: Context) {
     fun release() {
         templateCache.values.forEach { it.release() }
         templateCache.clear()
+        synchronized(yoloCacheLock) {
+            lastYoloBitmap = null
+            lastYoloDetections = emptyList()
+        }
         yoloDetector?.close()
         yoloDetector = null
         synchronized(tessLock) {
