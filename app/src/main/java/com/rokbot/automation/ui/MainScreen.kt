@@ -46,8 +46,16 @@ fun MainScreen(
     val gemField = remember(visionDetections) {
         GemFieldAnalyzer.analyze(visionDetections)
     }
-    val gemRecommendation = remember(gemField, accountConfig.maxGemGatherMarches) {
-        GemFieldAnalyzer.recommend(gemField, accountConfig.maxGemGatherMarches)
+    val gemDispatchPlan = remember(
+        gemField,
+        accountConfig.totalMarchSlots,
+        accountConfig.maxGemGatherMarches
+    ) {
+        GemFieldAnalyzer.plan(
+            gemField,
+            accountConfig.totalMarchSlots,
+            accountConfig.maxGemGatherMarches
+        )
     }
 
     Scaffold(
@@ -145,11 +153,25 @@ fun MainScreen(
                                 style = MaterialTheme.typography.bodySmall
                             )
                             Text(
-                                "Рекомендация: ${gemRecommendation.title}",
-                                color = if (gemRecommendation == com.rokbot.automation.core.vision.GemNextStep.TARGET_GEM)
-                                    Color(0xFFB8E986) else Color.LightGray,
+                                "Следующий сценарий: ${gemDispatchPlan.nextStep.title}",
+                                color = if (
+                                    gemDispatchPlan.nextStep == com.rokbot.automation.core.vision.GemNextStep.USE_EXISTING_MARCH ||
+                                    gemDispatchPlan.nextStep == com.rokbot.automation.core.vision.GemNextStep.CREATE_NEW_MARCH
+                                ) Color(0xFFB8E986) else Color.LightGray,
                                 style = MaterialTheme.typography.bodySmall
                             )
+                            Text(
+                                gemDispatchPlan.nextStep.detail,
+                                color = Color.Gray,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            gemDispatchPlan.actions.forEachIndexed { index, action ->
+                                Text(
+                                    "${index + 1}. $action",
+                                    color = Color.LightGray,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
                         }
                         Image(
                             bitmap = visionPreview.asImageBitmap(),
