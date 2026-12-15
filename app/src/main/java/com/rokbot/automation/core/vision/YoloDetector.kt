@@ -232,3 +232,19 @@ class YoloDetector(modelFile: File) : AutoCloseable {
         session.close()
     }
 }
+
+
+object YoloModelRegistry {
+    @Volatile
+    private var sharedDetector: YoloDetector? = null
+
+    @Synchronized
+    fun load(modelFile: File): YoloDetector {
+        val replacement = YoloDetector(modelFile)
+        sharedDetector?.close()
+        sharedDetector = replacement
+        return replacement
+    }
+
+    fun get(): YoloDetector? = sharedDetector
+}
