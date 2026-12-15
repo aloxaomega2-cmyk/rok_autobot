@@ -227,10 +227,17 @@ class GameModuleExecutor(
                 "лимит гемомаршей ${config.maxGemGatherMarches}/${config.totalMarchSlots}"
         )
 
-        val recommendation = GemFieldAnalyzer.recommend(snapshot, config.maxGemGatherMarches)
-        onLog("Следующий шаг: ${recommendation.title}")
+        val dispatchPlan = GemFieldAnalyzer.plan(
+            snapshot,
+            config.totalMarchSlots,
+            config.maxGemGatherMarches
+        )
+        onLog("Следующий шаг: ${dispatchPlan.nextStep.title}")
+        dispatchPlan.actions.forEachIndexed { index, action ->
+            onLog("  ${index + 1}. $action")
+        }
 
-        return TaskOutcome.RetryLater(15_000L, recommendation.title)
+        return TaskOutcome.RetryLater(15_000L, dispatchPlan.nextStep.title)
     }
 
     private suspend fun runAcademyResearch(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
