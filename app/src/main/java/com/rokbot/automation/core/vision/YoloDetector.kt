@@ -40,6 +40,7 @@ class YoloDetector(modelFile: File) : AutoCloseable {
 
     private val environment = OrtEnvironment.getEnvironment()
     private val session: OrtSession
+    private val sessionOptions: OrtSession.SessionOptions
     private val inputName: String
     private val outputName: String
 
@@ -50,10 +51,12 @@ class YoloDetector(modelFile: File) : AutoCloseable {
         val options = OrtSession.SessionOptions()
         options.setIntraOpNumThreads(4)
         options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        session = try {
-            environment.createSession(modelFile.absolutePath, options)
-        } finally {
+        try {
+            session = environment.createSession(modelFile.absolutePath, options)
+            sessionOptions = options
+        } catch (e: Exception) {
             options.close()
+            throw e
         }
         inputName = session.inputNames.first()
         outputName = session.outputNames.first()
@@ -231,6 +234,7 @@ class YoloDetector(modelFile: File) : AutoCloseable {
 
     override fun close() {
         session.close()
+        sessionOptions.close()
     }
 }
 
