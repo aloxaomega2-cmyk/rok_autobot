@@ -27,7 +27,12 @@ class VisionEngine(private val context: Context) {
         private const val TAG = "VisionEngine"
         private const val DEFAULT_THRESHOLD = 0.82
         private val TEMPLATE_TO_YOLO = mapOf(
-            "btn_city_home" to "go citi",
+            // Exact aliases for the supplied 11-class gem model.
+            "btn_city_home" to "city-btn",
+            "btn_map_search_go" to "find-btn",
+            "gem_z_out" to "gem-z-out",
+            "gem_zoom" to "gem-zoom",
+            "btn_gather" to "sbor",
             "btn_map_world" to "world",
             "btn_map_search_go" to "search",
             "building_academy" to "teach home",
