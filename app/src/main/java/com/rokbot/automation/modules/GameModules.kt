@@ -17,6 +17,14 @@ class GameModuleExecutor(
     private val vision: VisionEngine,
     private val watchdog: PopupWatchdog
 ) {
+    private data class DispatchedGemSpot(
+        val x: Float,
+        val y: Float,
+        val label: String,
+        val elapsedMs: Long
+    )
+
+    private val recentlyDispatchedGems = mutableListOf<DispatchedGemSpot>()
     companion object {
         private val ROI_ACADEMY_TITLE = Rect(820, 90, 1580, 190)
         private val ROI_TRAINING_HEADER = Rect(780, 85, 1620, 185)
@@ -191,6 +199,11 @@ class GameModuleExecutor(
      * gem interactions will be enabled only after the gather-card class is
      * verified against a real in-game screenshot.
      */
+    /**
+     * Analyze the live map and, only with explicit opt-in, perform one guarded
+     * gem dispatch. The "sbor" YOLO class is intentionally not a prerequisite:
+     * the action labels are located by OCR word boxes after the gem card opens.
+     */
     private suspend fun observeGemField(
         rokPackage: String,
         config: AccountConfig,
@@ -206,38 +219,178 @@ class GameModuleExecutor(
         val frame = capture.captureSingleFrame()
             ?: return TaskOutcome.RetryLater(10_000L, "Не удалось получить кадр экрана")
 
-        val snapshot = try {
+        return try {
             val detections = vision.detectObjects(frame, confidenceThreshold = 0.25f)
-            GemFieldAnalyzer.analyze(detections)
+            val snapshot = GemFieldAnalyzer.analyze(detections)
+            val marches = snapshot.marches
+
+            onLog(
+                "YOLO: гемы ${snapshot.gemCount} (дальний ${snapshot.distantGems.size}, " +
+                    "ближний ${snapshot.zoomedGems.size}); марши: сбор ${marches.farming}, " +
+                    "в пути ${marches.marching}, свободны ${marches.idle}, домой ${marches.returning}, " +
+                    "атака ${marches.attacking}"
+            )
+            onLog(
+                "Кнопки: «В город» ${snapshot.cityButtonCount}, «Сбор» YOLO-класс ${snapshot.gatherButtonCount}; " +
+                    "лимит гемомаршей ${config.maxGemGatherMarches}/${config.totalMarchSlots}"
+            )
+
+            val plan = GemFieldAnalyzer.plan(
+                snapshot,
+                config.totalMarchSlots,
+                config.maxGemGatherMarches
+            )
+            onLog("Следующий шаг: ${plan.nextStep.title}")
+            plan.actions.forEachIndexed { index, action ->
+                onLog("  ${index + 1}. $action")
+            }
+
+            if (!config.enableGemDispatch) {
+                return TaskOutcome.RetryLater(15_000L, "Режим наблюдения: автоматические нажатия выключены")
+            }
+
+            when (plan.nextStep) {
+                GemNextStep.USE_EXISTING_MARCH,
+                GemNextStep.CREATE_NEW_MARCH -> dispatchGemFromFrame(
+                    a11y = a11y,
+                    frame = frame,
+                    snapshot = snapshot,
+                    plan = plan,
+                    onLog = onLog
+                )
+                else -> TaskOutcome.RetryLater(15_000L, plan.nextStep.title)
+            }
         } catch (e: Exception) {
-            return TaskOutcome.RetryLater(15_000L, "Ошибка анализа кадра: ${e.message ?: "unknown"}")
+            onLog("Ошибка гемосбора: ${e.message ?: e.javaClass.simpleName}")
+            TaskOutcome.FatalError("Безопасная остановка после ошибки: ${e.message ?: "unknown"}")
         } finally {
             frame.recycle()
         }
+    }
 
-        val marches = snapshot.marches
-        onLog(
-            "YOLO: гемы ${snapshot.gemCount} (дальний ${snapshot.distantGems.size}, " +
-                "ближний ${snapshot.zoomedGems.size}); марши: сбор ${marches.farming}, " +
-                "в пути ${marches.marching}, свободны ${marches.idle}, домой ${marches.returning}, " +
-                "атака ${marches.attacking}"
-        )
-        onLog(
-            "Кнопки: «В город» ${snapshot.cityButtonCount}, «Сбор» ${snapshot.gatherButtonCount}; " +
-                "лимит гемомаршей ${config.maxGemGatherMarches}/${config.totalMarchSlots}"
-        )
+    private suspend fun dispatchGemFromFrame(
+        a11y: BotAccessibilityService,
+        frame: Bitmap,
+        snapshot: com.rokbot.automation.core.vision.GemFieldSnapshot,
+        plan: com.rokbot.automation.core.vision.GemDispatchPlan,
+        onLog: (String) -> Unit
+    ): TaskOutcome {
+        val now = SystemClock.elapsedRealtime()
+        recentlyDispatchedGems.removeAll { now - it.elapsedMs > 60L * 60L * 1000L }
 
-        val dispatchPlan = GemFieldAnalyzer.plan(
-            snapshot,
-            config.totalMarchSlots,
-            config.maxGemGatherMarches
+        val target = snapshot.gemTargets
+            .filterNot { detection ->
+                val x = detection.bounds.centerX() / frame.width * 2400f
+                val y = detection.bounds.centerY() / frame.height * 1080f
+                recentlyDispatchedGems.any { sent ->
+                    kotlin.math.hypot((sent.x - x).toDouble(), (sent.y - y).toDouble()) < 90.0
+                }
+            }
+            .maxByOrNull { it.confidence }
+            ?: return TaskOutcome.RetryLater(15_000L, "Все видимые залежи уже обработаны; новую цель не выбираю")
+
+        val targetX = target.bounds.centerX() / frame.width * 2400f
+        val targetY = target.bounds.centerY() / frame.height * 1080f
+        onLog("Выбрана залежь ${target.label} с уверенностью ${"%.2f".format(java.util.Locale.US, target.confidence)}")
+
+        if (!a11y.humanTap(targetX, targetY)) {
+            return TaskOutcome.FatalError("Не удалось открыть выбранную залежь; автоматизация остановлена")
+        }
+        delay(750L)
+
+        val gatherLabel = tapTextButton(
+            a11y,
+            labels = listOf("Сбор", "Собрать", "Собирать")
+        ) ?: return TaskOutcome.FatalError(
+            "Карточка залежи открыта, но OCR не подтвердил кнопку «Сбор». Следующие нажатия отменены"
         )
-        onLog("Следующий шаг: ${dispatchPlan.nextStep.title}")
-        dispatchPlan.actions.forEachIndexed { index, action ->
-            onLog("  ${index + 1}. $action")
+        onLog("Нажата кнопка «$gatherLabel»")
+        delay(750L)
+
+        when (plan.nextStep) {
+            GemNextStep.USE_EXISTING_MARCH -> {
+                val marchLabel = tapTextButton(a11y, labels = listOf("На марш"))
+                    ?: return TaskOutcome.FatalError(
+                        "Не найдена кнопка «На марш» для существующего свободного отряда"
+                    )
+                onLog("Выбран существующий свободный отряд: «$marchLabel»")
+            }
+            GemNextStep.CREATE_NEW_MARCH -> {
+                val newTroopsLabel = tapTextButton(a11y, labels = listOf("Новые войска"))
+                    ?: return TaskOutcome.FatalError(
+                        "Не найдена кнопка «Новые войска». Создание нового марша отменено"
+                    )
+                onLog("Открыт экран «$newTroopsLabel»; автоматический выбор игры не меняется")
+                delay(700L)
+
+                val marchLabel = tapTextButton(a11y, labels = listOf("На марш"))
+                    ?: return TaskOutcome.FatalError(
+                        "На экране новых войск не найдена кнопка «На марш»"
+                    )
+                onLog("Подтверждена отправка: «$marchLabel»")
+            }
+            else -> return TaskOutcome.RetryLater(15_000L, plan.nextStep.title)
         }
 
-        return TaskOutcome.RetryLater(15_000L, dispatchPlan.nextStep.title)
+        delay(1_200L)
+        val verifyFrame = capture.captureSingleFrame()
+            ?: return TaskOutcome.FatalError("После «На марш» не удалось проверить состояние; требуется ручная проверка")
+        val after = try {
+            val postDetections = vision.detectObjects(verifyFrame, confidenceThreshold = 0.25f)
+            GemFieldAnalyzer.analyze(postDetections)
+        } finally {
+            verifyFrame.recycle()
+        }
+
+        val stateChanged =
+            after.marches.marching > snapshot.marches.marching ||
+            after.marches.farming > snapshot.marches.farming ||
+            after.marches.idle < snapshot.marches.idle
+
+        if (after.cityButtonCount == 0 || !stateChanged) {
+            return TaskOutcome.FatalError(
+                "После «На марш» не подтверждено изменение состояния марша. Автоматизация остановлена для проверки"
+            )
+        }
+
+        recentlyDispatchedGems += DispatchedGemSpot(
+            x = targetX,
+            y = targetY,
+            label = target.label,
+            elapsedMs = SystemClock.elapsedRealtime()
+        )
+        if (recentlyDispatchedGems.size > 40) {
+            recentlyDispatchedGems.removeAt(0)
+        }
+
+        onLog("Отправка подтверждена: свободно ${after.marches.idle}, идут ${after.marches.marching}, собирают ${after.marches.farming}")
+        return TaskOutcome.Success
+    }
+
+    /**
+     * Finds a Russian UI label through Tesseract hOCR bounds and taps its center.
+     * A missing label is a hard stop for the current dispatch, never a guessed tap.
+     */
+    private suspend fun tapTextButton(
+        a11y: BotAccessibilityService,
+        labels: List<String>
+    ): String? {
+        val screen = capture.captureSingleFrame() ?: return null
+        return try {
+            for (label in labels) {
+                val match = vision.findTextMatch(
+                    screenshot = screen,
+                    expectedText = label,
+                    minWordConfidence = 45
+                )
+                if (match.found && match.confidence >= 0.45) {
+                    return if (a11y.humanTap(match.centerX, match.centerY)) label else null
+                }
+            }
+            null
+        } finally {
+            screen.recycle()
+        }
     }
 
     private suspend fun runAcademyResearch(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
