@@ -58,6 +58,8 @@ data class AccountConfig(
     val totalMarchSlots: Int = 5,
     /** Maximum marches to keep committed to gem gathering at once. */
     val maxGemGatherMarches: Int = 3,
+    /** Explicit opt-in. False keeps the bot in read-only observation mode. */
+    val enableGemDispatch: Boolean = false,
     val academyBranch: AcademyBranch = AcademyBranch.ECONOMIC,
     val moduleIntervalsSec: Map<ModuleType, Long> = ModuleType.entries.associateWith { it.defaultIntervalSec }
 )
