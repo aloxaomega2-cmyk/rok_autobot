@@ -13,6 +13,7 @@ import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 
 data class MatchResult(
     val found: Boolean,
