@@ -34,7 +34,6 @@ class VisionEngine(private val context: Context) {
             "gem_zoom" to "gem-zoom",
             "btn_gather" to "sbor",
             "btn_map_world" to "world",
-            "btn_map_search_go" to "search",
             "building_academy" to "teach home",
             "building_scout_camp" to "scout home",
             "btn_upgrade_go" to "go build",
