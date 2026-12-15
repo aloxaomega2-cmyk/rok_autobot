@@ -30,10 +30,34 @@ class VisionEngine(private val context: Context) {
 
     private val templateCache = HashMap<String, Mat>()
     private var tessApi: TessBaseAPI? = null
+    private var yoloDetector: YoloDetector? = null
     private val tessLock = Any()
 
     init {
         initTesseract()
+        initYolo()
+    }
+
+    private fun initYolo() {
+        val modelFile = File(context.filesDir, "models/rok_detector.onnx")
+        if (!modelFile.exists()) {
+            Log.i(TAG, "YOLO model not imported yet")
+            return
+        }
+        runCatching { YoloDetector(modelFile) }
+            .onSuccess { yoloDetector = it; Log.i(TAG, "YOLO detector ready") }
+            .onFailure { Log.e(TAG, "YOLO model load failed", it) }
+    }
+
+    fun isYoloReady(): Boolean = yoloDetector != null
+
+    fun detectObjects(
+        screenshot: Bitmap,
+        confidenceThreshold: Float = 0.25f
+    ): List<YoloDetection> {
+        return runCatching {
+            yoloDetector?.detect(screenshot, confidenceThreshold) ?: emptyList()
+        }.onFailure { Log.e(TAG, "YOLO detection failed", it) }.getOrDefault(emptyList())
     }
 
     private fun initTesseract() {
@@ -194,6 +218,8 @@ class VisionEngine(private val context: Context) {
     fun release() {
         templateCache.values.forEach { it.release() }
         templateCache.clear()
+        yoloDetector?.close()
+        yoloDetector = null
         synchronized(tessLock) {
             tessApi?.recycle()
             tessApi = null
