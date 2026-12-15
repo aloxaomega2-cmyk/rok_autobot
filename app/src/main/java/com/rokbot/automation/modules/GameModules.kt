@@ -7,6 +7,7 @@ import com.rokbot.automation.core.guard.PopupWatchdog
 import com.rokbot.automation.core.input.BotAccessibilityService
 import com.rokbot.automation.core.model.*
 import com.rokbot.automation.core.vision.MatchResult
+import com.rokbot.automation.core.vision.GemFieldAnalyzer
 import com.rokbot.automation.core.vision.ScreenCaptureManager
 import com.rokbot.automation.core.vision.VisionEngine
 import kotlinx.coroutines.delay
