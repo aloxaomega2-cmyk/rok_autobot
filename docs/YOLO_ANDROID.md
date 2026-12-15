@@ -69,3 +69,19 @@ The profile stores:
 - `maxGemGatherMarches`: maximum marches to commit to the gem-gathering cycle (1 up to the total).
 
 A returning march is treated as occupied until the detector reports it as idle. Attacking marches are counted separately and are never selected by this observation layer.
+
+
+## Gem dispatch decision logic
+
+The analyzer no longer requires YOLO to detect `sbor` before it can plan a gather. The user reported that this button was represented by only one positive training image, so its detector confidence/recall is not considered reliable enough to gate the workflow.
+
+After a gem deposit and its detail card are confirmed, the intended UI flow is:
+
+1. Tap the fixed, verified **Сбор** action on the gem detail card.
+2. If `mstt_iddle` indicates an existing free march, select that march and tap **На марш**.
+3. Otherwise, if an account march slot remains available, tap **Новые войска**, leave the game's automatic troop/commander selection unchanged, and tap **На марш** on the troop-selection screen.
+4. Verify that the selected idle march changed state to marching, or that the new march appeared.
+
+The frame analyzer now chooses between `USE_EXISTING_MARCH`, `CREATE_NEW_MARCH`, and waiting states based on idle, occupied, returning, attacking, and configured slot counts. The app UI displays the selected plan.
+
+**Important:** this build currently calculates and displays the dispatch plan only. It does not perform the button taps. The gem detail-card, existing-march selection, `Новые войска`, and troop-picker button coordinates have not yet been calibrated against supplied screenshots. The `sbor` class is therefore informational only and is not used as a precondition. Do not treat the displayed plan as confirmation that a march was sent.
