@@ -292,42 +292,18 @@ fun MainScreen(
             }
 
             item {
-                SectionCard("Фарм и Академия") {
+                SectionCard("Параметры поиска гемов") {
+                    Text("Модель ищет залежи всех уровней на обоих масштабах карты.")
                     Text(
-                        "Главный ресурс: ${accountConfig.resourcePriority.first().ruLabel} (Ур. плитки: ${accountConfig.targetTileLevel})"
+                        "Приоритет уровня не задаётся: выбирается одна из реально обнаруженных залежей.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(vertical = 6.dp)
-                    ) {
-                        ResourceType.entries.forEach { res ->
-                            FilterChip(
-                                selected = accountConfig.resourcePriority.firstOrNull() == res,
-                                onClick = {
-                                    val reordered = listOf(res) + ResourceType.entries.filter { it != res }
-                                    onAccountConfigChange(accountConfig.copy(resourcePriority = reordered))
-                                },
-                                label = { Text(res.ruLabel) }
-                            )
-                        }
-                    }
-                    Slider(
-                        value = accountConfig.targetTileLevel.toFloat(),
-                        onValueChange = { onAccountConfigChange(accountConfig.copy(targetTileLevel = it.toInt())) },
-                        valueRange = 1f..9f,
-                        steps = 7
+                    Text(
+                        "Текущая сборка только анализирует кадр и состояние маршей. Управление касаниями ещё отключено.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFFCC80)
                     )
-                    Text("Ветка Академии")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AcademyBranch.entries.forEach { branch ->
-                            FilterChip(
-                                selected = accountConfig.academyBranch == branch,
-                                onClick = { onAccountConfigChange(accountConfig.copy(academyBranch = branch)) },
-                                label = { Text(branch.ruLabel) },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
                 }
             }
 
