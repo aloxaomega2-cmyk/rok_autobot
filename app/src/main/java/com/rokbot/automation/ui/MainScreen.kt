@@ -309,6 +309,30 @@ fun MainScreen(
                     } else {
                         Text("При одном походе лимит гемосбора автоматически равен одному.", color = Color.Gray)
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Автоматические нажатия")
+                            Text(
+                                "Сбор → существующий марш или новые войска → На марш",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.Gray
+                            )
+                        }
+                        Switch(
+                            checked = accountConfig.enableGemDispatch,
+                            onCheckedChange = { enabled ->
+                                onAccountConfigChange(accountConfig.copy(enableGemDispatch = enabled))
+                            }
+                        )
+                    }
+                    Text(
+                        "По умолчанию выключено. Включай только после проверки экранов и кнопок.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFFFCC80)
+                    )
                     Text(
                         "Возвращающиеся марши считаются занятыми до появления статуса «Свободен».",
                         style = MaterialTheme.typography.bodySmall,
