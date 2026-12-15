@@ -47,3 +47,25 @@ This build is for model and screen-coordinate validation. Do not enable automati
 - Class-aware NMS caps pre-NMS candidates per class to bound processing time.
 - Letterbox coordinates are mapped back to the source screenshot dimensions.
 - The current capture and game automation modules remain subject to device testing.
+
+
+## Device validation report
+
+The user tested the imported model on a Redmi Note 14 5G running HyperOS 3:
+
+- Gem detections worked at both map zoom levels.
+- Gem detections worked near screen edges.
+- Multiple gem deposits were detected in one frame.
+- Mixed march states were correctly distinguished in the tested screenshots: farming, marching, idle, and returning.
+- The `city-btn` control was detected on all tested map screenshots.
+- The `mstt_attacking` and `sbor` classes have not yet been explicitly confirmed by the user's report.
+
+The app now includes a frame analyzer that counts these classes and provides a non-interactive next-step recommendation. The scheduler is restricted to the gem observation module; legacy building, troop-training, academy, fog, and generic-resource routines are not scheduled by this branch. No in-game taps or swipes are performed by the current gem observation pass.
+
+## Configurable march limits
+
+The profile stores:
+- `totalMarchSlots`: configured total march slots for the account (1–7).
+- `maxGemGatherMarches`: maximum marches to commit to the gem-gathering cycle (1 up to the total).
+
+A returning march is treated as occupied until the detector reports it as idle. Attacking marches are counted separately and are never selected by this observation layer.
