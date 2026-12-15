@@ -212,7 +212,7 @@ fun MainScreen(
             }
 
             item {
-                SectionCard("Модули (${accountConfig.accountId.displayName})") {
+                SectionCard("Режим работы") {
                     ModuleType.entries.filter { it == ModuleType.RESOURCE_GATHERING }.forEach { module ->
                         val enabled = module in accountConfig.enabledModules
                         Row(
@@ -221,9 +221,13 @@ fun MainScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(module.title, style = MaterialTheme.typography.bodyMedium)
-                                val sec = accountConfig.moduleIntervalsSec[module] ?: module.defaultIntervalSec
                                 Text(
-                                    "Интервал: ${sec / 60} мин",
+                                    "Распознавание экрана и состояния маршей, без касаний",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.Gray
+                                )
+                                Text(
+                                    "Повторная проверка примерно каждые 15 секунд",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.Gray
                                 )
