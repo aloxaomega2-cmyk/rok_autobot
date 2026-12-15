@@ -1,6 +1,10 @@
 package com.rokbot.automation.ui
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -11,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.rokbot.automation.core.model.*
+import com.rokbot.automation.core.vision.YoloDetection
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -25,7 +30,16 @@ fun MainScreen(
     onAccountConfigChange: (AccountConfig) -> Unit,
     onOpenPermissions: () -> Unit,
     onLaunchOverlayAndCapture: () -> Unit,
-    onStopService: () -> Unit
+    onStopService: () -> Unit,
+    visionModelStatus: String,
+    visionImageReady: Boolean,
+    visionPreview: Bitmap?,
+    visionDetections: List<YoloDetection>,
+    visionBusy: Boolean,
+    visionError: String?,
+    onImportVisionModel: () -> Unit,
+    onPickVisionImage: () -> Unit,
+    onRunVisionTest: () -> Unit
 ) {
     Scaffold(
         topBar = {
@@ -68,6 +82,62 @@ fun MainScreen(
                             }
                             TextButton(onClick = onOpenPermissions) { Text("Настроить") }
                         }
+                    }
+                }
+            }
+
+            item {
+                SectionCard("Нейросетевое зрение • YOLO") {
+                    Text("Модель: $visionModelStatus", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onImportVisionModel, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Загрузить ONNX")
+                        }
+                        OutlinedButton(onClick = onPickVisionImage, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Rounded.Image, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Скриншот")
+                        }
+                    }
+                    Button(
+                        onClick = onRunVisionTest,
+                        enabled = visionModelStatus.startsWith("Готова") && visionImageReady && !visionBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (visionBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        } else {
+                            Icon(Icons.Rounded.Visibility, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(if (visionBusy) "Распознавание..." else "Проверить распознавание")
+                    }
+                    visionError?.let {
+                        Text(it, color = Color(0xFFFF5252), style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (visionPreview != null) {
+                        Text("Обнаружено объектов: ${visionDetections.size}")
+                        Image(
+                            bitmap = visionPreview.asImageBitmap(),
+                            contentDescription = "Результат YOLO",
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                        visionDetections.take(15).forEach { detection ->
+                            Text(
+                                "${detection.label} • ${String.format(Locale.US, "%.1f%%", detection.confidence * 100f)} • X=${detection.bounds.centerX().toInt()}, Y=${detection.bounds.centerY().toInt()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.LightGray
+                            )
+                        }
+                    } else if (visionImageReady) {
+                        Text("Скриншот загружен. Нажми «Проверить распознавание».", color = Color.Gray)
+                    } else {
+                        Text("Сначала загрузи best.onnx, затем выбери скриншот игры.", color = Color.Gray)
                     }
                 }
             }
