@@ -66,4 +66,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.opencv)
     implementation(libs.tesseract4android)
+    implementation(libs.onnxruntime)
 }
