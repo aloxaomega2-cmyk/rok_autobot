@@ -58,6 +58,10 @@ data class AccountConfig(
         ResourceType.FOOD
     ),
     val targetTileLevel: Int = 6,
+    /** Total march slots available on this account (used for monitoring/configuration). */
+    val totalMarchSlots: Int = 5,
+    /** Maximum marches to keep committed to gem gathering at once. */
+    val maxGemGatherMarches: Int = 3,
     val academyBranch: AcademyBranch = AcademyBranch.ECONOMIC,
     val moduleIntervalsSec: Map<ModuleType, Long> = ModuleType.entries.associateWith { it.defaultIntervalSec }
 )
