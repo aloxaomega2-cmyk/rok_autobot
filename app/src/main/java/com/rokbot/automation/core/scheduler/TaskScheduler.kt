@@ -81,7 +81,7 @@ class TaskScheduler(
         val accConfig = repo.loadAccountConfig(settings.activeAccount)
 
         accConfig.enabledModules
-            .filter { it != ModuleType.SWITCH_ACCOUNT }
+            .filter { it == ModuleType.RESOURCE_GATHERING }
             .forEach { module ->
                 val savedNext = if (settings.sessionMode == SessionMode.LONG_24_7) {
                     repo.getNextModuleTimestamp(settings.activeAccount, module)
