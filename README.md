@@ -24,6 +24,6 @@
 
 ## YOLO neural vision (Android)
 
-The app now includes an ONNX Runtime detector and a screenshot test panel. The model is imported on the phone from **Нейросетевое зрение • YOLO → Загрузить ONNX**; it is not bundled into the repository. The current uploaded model metadata identifies it as YOLO11s, 960×960, 32 classes. See [docs/YOLO_ANDROID.md](docs/YOLO_ANDROID.md) for import and testing instructions.
+The app includes an ONNX Runtime detector for the supplied **YOLO11s, 1280×1280, 11-class gem model**. Import `best.onnx` on the phone from **Нейросетевое зрение • YOLO → Загрузить ONNX**; the model is intentionally not stored in Git. The verified model contract is input `[1, 3, 1280, 1280]`, output `[1, 15, 33600]`, with class-aware NMS performed on-device. See [docs/YOLO_ANDROID.md](docs/YOLO_ANDROID.md).
 
-YOLO detections are used for mapped UI targets when the model has been imported. Existing OpenCV template matching and OCR remain as fallback mechanisms. Validate each game workflow in-game before relying on it.
+This branch is currently in **gem observation mode**: it counts detected gem deposits, march states, the city button, and the gather marker; it also exposes configurable total-march and gem-march limits. It does not yet tap the map, press the gather button, dispatch marches, or swipe to scan new areas. Legacy building, troop-training, academy, fog, and generic-resource routines are not scheduled in this branch. The observed class labels have been checked by the user in screenshots at both zoom levels, including edge areas and multiple gem deposits in one frame.
