@@ -1,67 +1,49 @@
-# YOLO model on Android
+# YOLO model on Android: Rise of Kingdoms gems
 
-The app supports importing the trained detector from the phone's file picker. The ONNX file is intentionally not committed into Git: the uploaded model is about 37 MB and is user-specific.
+This branch is configured for the supplied YOLO11s ONNX model.
 
-## Model used by this project
+## Confirmed model contract
 
-The provided ONNX metadata identifies the network as **Ultralytics YOLO11s**, detection task, input size **960 × 960**, with 32 classes. Ultralytics package version in the export metadata is 8.4.239. This is why the runtime decoder handles the raw detection tensor (no end-to-end NMS) and performs class-aware NMS on-device.
+- Input tensor: `images`, float32, `[1, 3, 1280, 1280]`.
+- Output tensor: `output0`, float32, `[1, 15, 33600]`.
+- Input layout: RGB, NCHW, normalized to `[0, 1]`.
+- Output layout: 4 box values + 11 class scores, without embedded NMS.
+- Decoder: center-width-height boxes, class argmax, class-aware NMS, reverse letterbox mapping.
 
-Class order embedded from the exported model:
-0. accaunt 1
-1. accaunt 2
-2. accaunt button
-3. archer
-4. build home
-5. cavalery
-6. go build
-7. go citi
-8. go next accaunt
-9. go teach
-10. help my
-11. help team
-12. hs
-13. infantry
-14. lvl up
-15. new build
-16. null
-17. profile
-18. ratysha
-19. resourse
-20. scout home
-21. scouts
-22. scouts go
-23. search
-24. setteing
-25. siega
-26. skip
-27. start
-28. teach home
-29. train
-30. troops
-31. world
+Class IDs are significant and must remain in this order:
 
-The spellings above are preserved exactly as stored in the model metadata so class indices remain aligned.
+| ID | Class |
+|---:|---|
+| 0 | `barb` |
+| 1 | `city-btn` |
+| 2 | `find-btn` |
+| 3 | `gem-z-out` |
+| 4 | `gem-zoom` |
+| 5 | `mstt_attacking` |
+| 6 | `mstt_farming` |
+| 7 | `mstt_iddle` |
+| 8 | `mstt_marching` |
+| 9 | `mstt_returning` |
+| 10 | `sbor` |
 
-## Install and test
+## Install and diagnose
 
-1. Build and install the APK from the GitHub Actions artifact.
-2. Copy `best.onnx` to the Android phone (for example, the Downloads folder).
-3. Open RoK Automation.
-4. In **Нейросетевое зрение • YOLO**, tap **Загрузить ONNX** and select `best.onnx`.
-5. Tap **Скриншот** and select a Rise of Kingdoms screenshot.
-6. Tap **Проверить распознавание**. The app displays the detected boxes, labels, confidence scores, and center coordinates.
+1. Install the Debug APK from the GitHub Actions artifact.
+2. Copy `best.onnx` or `bot_onnx.zip` to the phone.
+3. Open the app and choose **Нейросетевое зрение • YOLO → Загрузить ONNX**.
+4. Select the supplied model file.
+5. Choose a Rise of Kingdoms screenshot in **Скриншот**.
+6. Tap **Проверить распознавание** and inspect labels, confidence values, and screen coordinates.
 
-The app copies the selected model into its private app storage at `files/models/rok_detector.onnx`. The foreground vision engine loads the same file automatically when it starts.
+The model is imported into the app's private storage and loaded from there. It is not bundled into Git.
 
-## Runtime details
+## First-test safety
 
-- ONNX Runtime Android, CPU execution provider.
-- NCHW RGB float input, normalized to [0, 1].
-- Letterbox resize to 960 × 960 with padding value 114.
-- Confidence threshold 0.25 for the test panel and mapped detector lookups.
-- Class-aware non-maximum suppression at IoU 0.45.
-- The existing OpenCV template and Tesseract OCR paths remain as fallback paths for targets that are not mapped to a YOLO class.
+This build is for model and screen-coordinate validation. Do not enable automatic game actions yet. First confirm that gem boxes align with both map zoom levels, march-state labels match the visible march indicators, and `sbor` is actually the gather button. The diagnostic screen does not establish that a complete gem-gathering loop is validated.
 
-## Current limitation
+## Runtime notes
 
-The detector integration is a vision foundation and a screenshot test tool. It does not mean every game workflow has been revalidated against the new model. The existing automation modules still need in-game testing, especially where a model class name is only an approximate match for a legacy template name.
+- ONNX Runtime Android, CPU execution provider in this build.
+- Class-aware NMS caps pre-NMS candidates per class to bound processing time.
+- Letterbox coordinates are mapped back to the source screenshot dimensions.
+- The current capture and game automation modules remain subject to device testing.
