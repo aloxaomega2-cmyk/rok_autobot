@@ -49,7 +49,7 @@ class YoloDetector(modelFile: File) : AutoCloseable {
         }
         val options = OrtSession.SessionOptions()
         options.setIntraOpNumThreads(4)
-        options.setGraphOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL)
+        options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         session = try {
             environment.createSession(modelFile.absolutePath, options)
         } finally {
