@@ -15,6 +15,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 data class YoloDetection(
     val classId: Int,
@@ -25,16 +26,11 @@ data class YoloDetection(
 
 class YoloDetector(modelFile: File) : AutoCloseable {
     companion object {
-        const val INPUT_SIZE = 960
+        const val INPUT_SIZE = 1280
         val CLASS_NAMES = listOf(
-            "accaunt 1", "accaunt 2", "accaunt button", "archer",
-            "build home", "cavalery", "go build", "go citi",
-            "go next accaunt", "go teach", "help my", "help team",
-            "hs", "infantry", "lvl up", "new build",
-            "null", "profile", "ratysha", "resourse",
-            "scout home", "scouts", "scouts go", "search",
-            "setteing", "siega", "skip", "start",
-            "teach home", "train", "troops", "world"
+            "barb", "city-btn", "find-btn", "gem-z-out", "gem-zoom",
+            "mstt_attacking", "mstt_farming", "mstt_iddle",
+            "mstt_marching", "mstt_returning", "sbor"
         )
     }
 
@@ -69,8 +65,8 @@ class YoloDetector(modelFile: File) : AutoCloseable {
         iouThreshold: Float = 0.45f
     ): List<YoloDetection> {
         val scale = min(INPUT_SIZE.toFloat() / bitmap.width, INPUT_SIZE.toFloat() / bitmap.height)
-        val resizedWidth = max(1, (bitmap.width * scale).toInt())
-        val resizedHeight = max(1, (bitmap.height * scale).toInt())
+        val resizedWidth = max(1, (bitmap.width * scale).roundToInt())
+        val resizedHeight = max(1, (bitmap.height * scale).roundToInt())
         val padLeft = (INPUT_SIZE - resizedWidth) / 2
         val padTop = (INPUT_SIZE - resizedHeight) / 2
 
@@ -119,6 +115,9 @@ class YoloDetector(modelFile: File) : AutoCloseable {
                     "Некорректный выход YOLO: ${outputShape.contentToString()}"
                 }
                 val classCount = featureCount - 4
+                require(classCount == CLASS_NAMES.size) {
+                    "Модель вернула $classCount классов, приложение ожидает ${CLASS_NAMES.size}"
+                }
                 val data = output.floatBuffer
                 val detections = ArrayList<YoloDetection>()
 
@@ -172,7 +171,12 @@ class YoloDetector(modelFile: File) : AutoCloseable {
         source: List<YoloDetection>,
         threshold: Float
     ): List<YoloDetection> {
-        val pending = source.sortedByDescending { it.confidence }.toMutableList()
+        // Class-wise pre-cap prevents a dense false-positive frame from making
+        // greedy NMS quadratic over all 33,600 candidates.
+        val pendingByClass = source.groupBy { it.classId }.values.flatMap { group ->
+            group.sortedByDescending { it.confidence }.take(500)
+        }
+        val pending = pendingByClass.sortedByDescending { it.confidence }.toMutableList()
         val kept = ArrayList<YoloDetection>()
         while (pending.isNotEmpty()) {
             val best = pending.removeAt(0)
@@ -180,12 +184,14 @@ class YoloDetector(modelFile: File) : AutoCloseable {
             val iterator = pending.iterator()
             while (iterator.hasNext()) {
                 val candidate = iterator.next()
-                if (candidate.classId == best.classId && intersectionOverUnion(best.bounds, candidate.bounds) > threshold) {
+                if (candidate.classId == best.classId &&
+                    intersectionOverUnion(best.bounds, candidate.bounds) > threshold
+                ) {
                     iterator.remove()
                 }
             }
         }
-        return kept
+        return kept.sortedByDescending { it.confidence }.take(200)
     }
 
     private fun intersectionOverUnion(a: RectF, b: RectF): Float {
