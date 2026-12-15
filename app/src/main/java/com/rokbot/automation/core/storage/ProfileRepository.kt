@@ -73,6 +73,9 @@ class ProfileRepository(context: Context) {
             enabledModules = enabledSet,
             resourcePriority = resOrder,
             targetTileLevel = prefs.getInt("tile_level", default.targetTileLevel),
+            totalMarchSlots = prefs.getInt("total_march_slots", default.totalMarchSlots).coerceIn(1, 7),
+            maxGemGatherMarches = prefs.getInt("max_gem_gather_marches", default.maxGemGatherMarches)
+                .coerceIn(1, prefs.getInt("total_march_slots", default.totalMarchSlots).coerceIn(1, 7)),
             academyBranch = branch,
             moduleIntervalsSec = intervals
         )
@@ -83,6 +86,11 @@ class ProfileRepository(context: Context) {
             .putStringSet("enabled_modules", config.enabledModules.map { it.name }.toSet())
             .putString("res_priority", config.resourcePriority.joinToString(",") { it.name })
             .putInt("tile_level", config.targetTileLevel)
+            .putInt("total_march_slots", config.totalMarchSlots.coerceIn(1, 7))
+            .putInt(
+                "max_gem_gather_marches",
+                config.maxGemGatherMarches.coerceIn(1, config.totalMarchSlots.coerceIn(1, 7))
+            )
             .putString("academy_branch", config.academyBranch.name)
         config.moduleIntervalsSec.forEach { (module, sec) ->
             editor.putLong("interval_${module.name}", sec)
