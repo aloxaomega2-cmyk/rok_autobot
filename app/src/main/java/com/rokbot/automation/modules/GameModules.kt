@@ -32,7 +32,7 @@ class GameModuleExecutor(
         return when (module) {
             ModuleType.BUILDING -> runBuildingUpgrade(onLog)
             ModuleType.TROOP_TRAINING -> runTroopTraining(config, onLog)
-            ModuleType.RESOURCE_GATHERING -> runResourceGathering(config, onLog)
+            ModuleType.RESOURCE_GATHERING -> observeGemField(rokPackage, config, onLog)
             ModuleType.ACADEMY_RESEARCH -> runAcademyResearch(config, onLog)
             ModuleType.FOG_EXPLORATION -> runFogExploration(onLog)
             ModuleType.SWITCH_ACCOUNT -> runAccountSwitch(config.accountId.opposite(), rokPackage, onLog)
@@ -182,188 +182,54 @@ class GameModuleExecutor(
         )
     }
 
-    private suspend fun runResourceGathering(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
-        val a11y = BotAccessibilityService.getInstance() ?: return TaskOutcome.FatalError("Нет Accessibility")
-        ensureOnWorldMap(a11y)
+    /**
+     * Live observation-only stage for the supplied gem model.
+     *
+     * No tap, swipe, back action, or troop dispatch is performed here. We first
+     * validate live detections and the user's march-state report on-device;
+     * gem interactions will be enabled only after the gather-card class is
+     * verified against a real in-game screenshot.
+     */
+    private suspend fun observeGemField(
+        rokPackage: String,
+        config: AccountConfig,
+        onLog: (String) -> Unit
+    ): TaskOutcome {
+        val a11y = BotAccessibilityService.getInstance()
+            ?: return TaskOutcome.RetryLater(15_000L, "Ожидание AccessibilityService")
 
-        var searchMenuOpen = false
-        suspend fun ensureSearchMenu(): Boolean {
-            if (searchMenuOpen) return true
-            if (!a11y.humanTap(140f, 790f)) return false
-            delay(650L)
-            val frame = capture.captureSingleFrame() ?: return false
-            val valid = try {
-                val text = vision.readTextInRoi(frame, Rect(450, 850, 1950, 1060))
-                text.contains("Лагерь", ignoreCase = true) ||
-                    text.contains("Залежи", ignoreCase = true) ||
-                    text.contains("Пашня", ignoreCase = true) ||
-                    text.contains("Ферма", ignoreCase = true)
-            } finally {
-                frame.recycle()
-            }
-            searchMenuOpen = valid
-            return valid
+        if (a11y.refreshActivePackage() != rokPackage) {
+            return TaskOutcome.RetryLater(15_000L, "Rise of Kingdoms не на переднем плане")
         }
 
-        fun locateResourceOption(frame: Bitmap, type: ResourceType): Float? {
-            val centers = listOf(620f, 910f, 1190f, 1490f, 1790f)
-            for (x in centers) {
-                val label = vision.readTextInRoi(
-                    frame,
-                    Rect((x - 140f).toInt(), 950, (x + 140f).toInt(), 1070)
-                )
-                val matches = when (type) {
-                    ResourceType.FOOD -> label.contains("Пашня", ignoreCase = true) ||
-                        label.contains("Ферма", ignoreCase = true) ||
-                        label.contains("Поля", ignoreCase = true)
-                    ResourceType.WOOD -> label.contains("Лагерь", ignoreCase = true) ||
-                        label.contains("дровосек", ignoreCase = true)
-                    ResourceType.STONE -> label.contains("камня", ignoreCase = true)
-                    ResourceType.GOLD -> label.contains("золота", ignoreCase = true)
-                }
-                if (matches) return x
-            }
-            return null
+        val frame = capture.captureSingleFrame()
+            ?: return TaskOutcome.RetryLater(10_000L, "Не удалось получить кадр экрана")
+
+        val snapshot = try {
+            val detections = vision.detectObjects(frame, confidenceThreshold = 0.25f)
+            GemFieldAnalyzer.analyze(detections)
+        } catch (e: Exception) {
+            return TaskOutcome.RetryLater(15_000L, "Ошибка анализа кадра: ${e.message ?: "unknown"}")
+        } finally {
+            frame.recycle()
         }
 
-        for (resType in config.resourcePriority) {
-            if (!ensureSearchMenu()) {
-                return TaskOutcome.RetryLater(90_000L, "Не удалось подтвердить меню поиска ресурсов")
-            }
+        val marches = snapshot.marches
+        onLog(
+            "YOLO: гемы ${snapshot.gemCount} (дальний ${snapshot.distantGems.size}, " +
+                "ближний ${snapshot.zoomedGems.size}); марши: сбор ${marches.farming}, " +
+                "в пути ${marches.marching}, свободны ${marches.idle}, домой ${marches.returning}, " +
+                "атака ${marches.attacking}"
+        )
+        onLog(
+            "Кнопки: «В город» ${snapshot.cityButtonCount}, «Сбор» ${snapshot.gatherButtonCount}; " +
+                "лимит гемомаршей ${config.maxGemGatherMarches}/${config.totalMarchSlots}"
+        )
 
-            var optionX: Float? = null
-            var menuFrame = capture.captureSingleFrame()
-                ?: return TaskOutcome.RetryLater(60_000L, "Нет меню выбора ресурсной точки")
-            try {
-                optionX = locateResourceOption(menuFrame, resType)
-            } finally {
-                menuFrame.recycle()
-            }
+        val recommendation = GemFieldAnalyzer.recommend(snapshot, config.maxGemGatherMarches)
+        onLog("Следующий шаг: ${recommendation.title}")
 
-            // Some game layouts place Cropland outside the initially visible
-            // category strip. Try both horizontal directions and accept it only
-            // when OCR actually reads the farm label at one of the icon slots.
-            if (optionX == null && resType == ResourceType.FOOD) {
-                for ((startX, endX) in listOf(650f to 1800f, 1800f to 650f)) {
-                    a11y.humanSwipe(startX, 940f, endX, 940f)
-                    delay(350L)
-                    val scrolledFrame = capture.captureSingleFrame() ?: continue
-                    optionX = try {
-                        locateResourceOption(scrolledFrame, ResourceType.FOOD)
-                    } finally {
-                        scrolledFrame.recycle()
-                    }
-                    if (optionX != null) break
-                }
-            }
-
-            if (optionX == null) continue
-            if (!a11y.humanTap(optionX, 940f)) continue
-            delay(450L)
-
-            val findBtnFrame = capture.captureSingleFrame()
-                ?: return TaskOutcome.RetryLater(60_000L, "Нет окна поиска ресурсной точки")
-            val searchClicked = try {
-                adjustTileLevelIfNeeded(a11y, findBtnFrame, config.targetTileLevel)
-                val searchBtn = vision.findTemplate(findBtnFrame, "btn_map_search_go", 0.80)
-                if (searchBtn.found) {
-                    a11y.humanTap(searchBtn.centerX, searchBtn.centerY)
-                    true
-                } else false
-            } finally {
-                findBtnFrame.recycle()
-            }
-
-            if (!searchClicked) {
-                a11y.pressBack()
-                searchMenuOpen = false
-                delay(350L)
-                continue
-            }
-            searchMenuOpen = false
-            delay(1300L)
-
-            if (!a11y.humanTap(1160f, 460f)) {
-                a11y.pressBack()
-                continue
-            }
-            delay(650L)
-
-            val tileFrame = capture.captureSingleFrame() ?: continue
-            val gatherBtn = try {
-                // The debug crosshair can cover the word «Сбор». Confirm the
-                // resource-point card by its stable title and reserve fields,
-                // then use the fixed center of the blue action button.
-                val resourceCard = vision.hasText(
-                    tileFrame,
-                    Rect(1250, 250, 1650, 330),
-                    "Точка ресурсов"
-                ) && vision.hasText(
-                    tileFrame,
-                    Rect(1500, 400, 1950, 510),
-                    "Резервы"
-                )
-                if (resourceCard) MatchResult(true, 1620f, 725f, 0.9) else null
-            } finally {
-                tileFrame.recycle()
-            }
-
-            if (gatherBtn == null) {
-                a11y.pressBack()
-                delay(400L)
-                continue
-            }
-
-            if (!a11y.humanTap(gatherBtn.centerX, gatherBtn.centerY)) {
-                return TaskOutcome.RetryLater(60_000L, "Не удалось нажать кнопку сбора")
-            }
-            delay(850L)
-
-            val troopFrame = capture.captureSingleFrame()
-                ?: return TaskOutcome.RetryLater(60_000L, "Нет окна выбора отряда")
-            val isNewTroopScreen = try {
-                vision.hasText(troopFrame, Rect(780, 20, 1620, 125), "Новые войска")
-            } finally {
-                troopFrame.recycle()
-            }
-            if (!isNewTroopScreen) {
-                a11y.pressBack()
-                return TaskOutcome.RetryLater(120_000L, "Не открылось окно «Новые войска»")
-            }
-
-            val marchFrame = capture.captureSingleFrame()
-                ?: return TaskOutcome.RetryLater(60_000L, "Нет окна отправки марша")
-            try {
-                if (vision.hasText(marchFrame, Rect(780, 20, 1620, 125), "Новые войска")) {
-                    // The orange «НА МАРШ» button is fixed in the supplied
-                    // troop screen; its variable timer and debug overlay make
-                    // OCR on the button label unreliable.
-                    if (!a11y.humanTap(1630f, 950f)) {
-                        return TaskOutcome.RetryLater(60_000L, "Не удалось нажать «На марш»")
-                    }
-                    delay(850L)
-                    val dispatchFrame = capture.captureSingleFrame()
-                        ?: return TaskOutcome.RetryLater(60_000L, "Не удалось проверить отправку марша")
-                    val dispatched = try {
-                        !vision.hasText(dispatchFrame, Rect(780, 20, 1620, 125), "Новые войска") &&
-                            vision.findTemplate(dispatchFrame, "btn_city_home", 0.78).found
-                    } finally {
-                        dispatchFrame.recycle()
-                    }
-                    if (!dispatched) {
-                        return TaskOutcome.RetryLater(90_000L, "После нажатия «На марш» не подтверждён возврат на карту")
-                    }
-                    onLog("Отправлен сбор: ${resType.ruLabel} (ур.${config.targetTileLevel})")
-                    return TaskOutcome.Success
-                }
-                a11y.pressBack()
-                return TaskOutcome.RetryLater(60_000L, "Окно «Новые войска» не подтверждено перед отправкой")
-            } finally {
-                marchFrame.recycle()
-            }
-        }
-
-        return TaskOutcome.RetryLater(90_000L, "Не найдена свободная точка выбранного ресурса")
+        return TaskOutcome.RetryLater(15_000L, recommendation.title)
     }
 
     private suspend fun runAcademyResearch(config: AccountConfig, onLog: (String) -> Unit): TaskOutcome {
