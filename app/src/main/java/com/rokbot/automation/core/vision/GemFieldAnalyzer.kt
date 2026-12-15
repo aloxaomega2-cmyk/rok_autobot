@@ -36,15 +36,41 @@ data class GemFieldSnapshot(
         get() = distantGems.size + zoomedGems.size
 }
 
-enum class GemNextStep(val title: String) {
-    VERIFY_WORLD_MAP("Проверить, что открыта мировая карта"),
-    SCAN_NEXT_AREA("Гемов в кадре нет: просканировать следующую область"),
-    WAIT_FOR_RETURN("Нет свободного марша: дождаться возвращения"),
-    WAIT_FOR_MARCH_LIMIT("Достигнут лимит маршей на гемах"),
-    WAIT_FOR_FREE_MARCH("Ждать свободный марш"),
-    TARGET_GEM("Есть свободный марш и обнаружена залежь")
+enum class GemNextStep(val title: String, val detail: String) {
+    VERIFY_WORLD_MAP(
+        "Проверить мировую карту",
+        "Кнопка «В город» не обнаружена; никаких игровых действий выполнять нельзя."
+    ),
+    SCAN_NEXT_AREA(
+        "Искать залежи в следующей области",
+        "В текущем кадре нет обнаруженных гемов."
+    ),
+    WAIT_FOR_RETURN(
+        "Дождаться возвращения марша",
+        "Все доступные слоты заняты; возвращающийся отряд ещё не стал свободным."
+    ),
+    WAIT_FOR_MARCH_LIMIT(
+        "Достигнут лимит гемомаршей",
+        "Лимит одновременно занятых сбором, движением к цели и возвращением маршей достигнут."
+    ),
+    WAIT_FOR_FREE_MARCH(
+        "Ждать свободный марш",
+        "Свободного марша нет, а доступных слотов для нового похода не осталось."
+    ),
+    USE_EXISTING_MARCH(
+        "Использовать существующий свободный марш",
+        "После нажатия «Сбор» нужно выбрать уже существующий свободный отряд и нажать «На марш»."
+    ),
+    CREATE_NEW_MARCH(
+        "Создать новый марш",
+        "После нажатия «Сбор» нужно открыть «Новые войска», затем нажать «На марш» в окне выбора войск."
+    )
 }
 
+data class GemDispatchPlan(
+    val nextStep: GemNextStep,
+    val actions: List<String>
+)
 object GemFieldAnalyzer {
     private const val LABEL_DISTANT_GEM = "gem-z-out"
     private const val LABEL_ZOOMED_GEM = "gem-zoom"
@@ -75,23 +101,41 @@ object GemFieldAnalyzer {
      * Produces a recommendation only. The caller must separately validate the
      * screen and the gather card before any interaction is enabled.
      */
-    fun recommend(snapshot: GemFieldSnapshot, maxGemGatherMarches: Int): GemNextStep {
-        if (snapshot.cityButtonCount == 0) return GemNextStep.VERIFY_WORLD_MAP
-
-        val limit = maxGemGatherMarches.coerceIn(1, 7)
-        if (snapshot.marches.gemGatherCommitted >= limit) {
-            return GemNextStep.WAIT_FOR_MARCH_LIMIT
+    fun plan(
+        snapshot: GemFieldSnapshot,
+        totalMarchSlots: Int,
+        maxGemGatherMarches: Int
+    ): GemDispatchPlan {
+        val step = when {
+            snapshot.cityButtonCount == 0 -> GemNextStep.VERIFY_WORLD_MAP
+            snapshot.gemCount == 0 -> GemNextStep.SCAN_NEXT_AREA
+            snapshot.marches.gemGatherCommitted >= maxGemGatherMarches.coerceIn(1, 7) ->
+                GemNextStep.WAIT_FOR_MARCH_LIMIT
+            snapshot.marches.idle > 0 -> GemNextStep.USE_EXISTING_MARCH
+            snapshot.marches.observedTotal < totalMarchSlots.coerceIn(1, 7) ->
+                GemNextStep.CREATE_NEW_MARCH
+            snapshot.marches.returning > 0 -> GemNextStep.WAIT_FOR_RETURN
+            else -> GemNextStep.WAIT_FOR_FREE_MARCH
         }
 
-        if (snapshot.marches.idle == 0) {
-            return if (snapshot.marches.returning > 0) {
-                GemNextStep.WAIT_FOR_RETURN
-            } else {
-                GemNextStep.WAIT_FOR_FREE_MARCH
-            }
+        val actions = when (step) {
+            GemNextStep.USE_EXISTING_MARCH -> listOf(
+                "Открыть карточку найденной залежи",
+                "Нажать кнопку «Сбор»",
+                "Выбрать существующий свободный марш",
+                "Нажать «На марш»",
+                "Проверить, что состояние марша изменилось"
+            )
+            GemNextStep.CREATE_NEW_MARCH -> listOf(
+                "Открыть карточку найденной залежи",
+                "Нажать кнопку «Сбор»",
+                "Нажать «Новые войска»",
+                "Не менять автоматический выбор игры",
+                "Нажать «На марш»",
+                "Проверить, что состояние марша изменилось"
+            )
+            else -> listOf(step.detail)
         }
-
-        if (snapshot.gemCount == 0) return GemNextStep.SCAN_NEXT_AREA
-        return GemNextStep.TARGET_GEM
+        return GemDispatchPlan(step, actions)
     }
 }
