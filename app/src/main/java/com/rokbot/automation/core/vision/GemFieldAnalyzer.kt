@@ -103,14 +103,15 @@ object GemFieldAnalyzer {
     fun plan(
         snapshot: GemFieldSnapshot,
         totalMarchSlots: Int,
-        maxGemGatherMarches: Int
+        maxGemGatherMarches: Int,
+        resourceCardOpen: Boolean = false
     ): GemDispatchPlan {
         val totalSlots = totalMarchSlots.coerceIn(1, 7)
         val gatherLimit = maxGemGatherMarches.coerceIn(1, totalSlots)
         val marches = snapshot.marches
         val step = when {
-            snapshot.cityButtonCount == 0 -> GemNextStep.VERIFY_WORLD_MAP
-            snapshot.gemCount == 0 -> GemNextStep.SCAN_NEXT_AREA
+            !resourceCardOpen && snapshot.cityButtonCount == 0 -> GemNextStep.VERIFY_WORLD_MAP
+            !resourceCardOpen && snapshot.gemCount == 0 -> GemNextStep.SCAN_NEXT_AREA
             marches.gemGatherCommitted >= gatherLimit -> GemNextStep.WAIT_FOR_MARCH_LIMIT
             marches.availableForReassignment > 0 -> GemNextStep.USE_EXISTING_MARCH
             marches.observedTotal < totalSlots -> GemNextStep.CREATE_NEW_MARCH

@@ -246,6 +246,39 @@ class GameModuleExecutor(
                 )
             }
 
+            // Resume an open resource card left by an earlier OCR retry.
+            if (snapshot.cityButtonCount == 0) {
+                val titleText = vision.readTextInRoi(frame, Rect(650, 120, 1500, 370))
+                val titleNormalized = titleText.lowercase()
+                    .replace(Regex("""[^\p{L}\p{N}]"""), "")
+                val gemCardOpen = titleNormalized.contains("залеж") ||
+                    titleNormalized.contains("самоцвет")
+                if (gemCardOpen) {
+                    onLog("Обнаружена открытая карточка залежи; продолжаю прерванный сбор")
+                    val gatherLabel = tapGatherButton(a11y, onLog)
+                        ?: return TaskOutcome.RetryLater(
+                            1_500L,
+                            "Карточка залежи остаётся открытой; повторю OCR без выхода из игры"
+                        )
+                    onLog("Нажата кнопка «$gatherLabel» после восстановления карточки")
+                    val resumePlan = GemFieldAnalyzer.plan(
+                        snapshot,
+                        config.totalMarchSlots,
+                        config.maxGemGatherMarches,
+                        resourceCardOpen = true
+                    )
+                    onLog("Продолжаю отправку отряда: ${resumePlan.nextStep.title}")
+                    return continueAfterGather(
+                        a11y = a11y,
+                        snapshot = snapshot,
+                        plan = resumePlan,
+                        onLog = onLog,
+                        targetSpot = null
+                    )
+                }
+                return TaskOutcome.RetryLater(1_500L, "Ожидаю мировую карту или открытую карточку залежи")
+            }
+
             val plan = GemFieldAnalyzer.plan(snapshot, config.totalMarchSlots, config.maxGemGatherMarches)
             onLog("Следующий шаг: ${plan.nextStep.title}")
             when (plan.nextStep) {
@@ -474,6 +507,27 @@ class GameModuleExecutor(
             )
         }
         onLog("Нажата кнопка «$gatherLabel»")
+        return continueAfterGather(
+            a11y = a11y,
+            snapshot = snapshot,
+            plan = plan,
+            onLog = onLog,
+            targetSpot = DispatchedGemSpot(
+                x = targetX,
+                y = targetY,
+                label = target.label,
+                elapsedMs = SystemClock.elapsedRealtime()
+            )
+        )
+    }
+
+    private suspend fun continueAfterGather(
+        a11y: BotAccessibilityService,
+        snapshot: com.rokbot.automation.core.vision.GemFieldSnapshot,
+        plan: com.rokbot.automation.core.vision.GemDispatchPlan,
+        onLog: (String) -> Unit,
+        targetSpot: DispatchedGemSpot?
+    ): TaskOutcome {
         delay(450L)
 
         when (plan.nextStep) {
@@ -494,8 +548,8 @@ class GameModuleExecutor(
                     "Не найден возвращающийся (коричневый значок) или свободный марш; случайный выбор запрещён"
                 )
 
-                val marchX = marchChoice.bounds.centerX() / frame.width * 2400f
-                val marchY = marchChoice.bounds.centerY() / frame.height * 1080f
+                val marchX = marchChoice.bounds.centerX() / chooserFrame.width * 2400f
+                val marchY = marchChoice.bounds.centerY() / chooserFrame.height * 1080f
                 if (!a11y.humanTap(marchX, marchY)) {
                     return TaskOutcome.FatalError("Не удалось выбрать возвращающийся/свободный марш")
                 }
@@ -565,13 +619,10 @@ class GameModuleExecutor(
             )
         }
 
-        recentlyDispatchedGems += DispatchedGemSpot(
-            x = targetX,
-            y = targetY,
-            label = target.label,
-            elapsedMs = SystemClock.elapsedRealtime()
-        )
-        if (recentlyDispatchedGems.size > 40) recentlyDispatchedGems.removeAt(0)
+        if (targetSpot != null) {
+            recentlyDispatchedGems += targetSpot
+            if (recentlyDispatchedGems.size > 40) recentlyDispatchedGems.removeAt(0)
+        }
 
         onLog(
             "Отправка подтверждена: доступно ${after.marches.availableForReassignment}, " +
