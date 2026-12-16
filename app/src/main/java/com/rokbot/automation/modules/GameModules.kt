@@ -299,11 +299,15 @@ class GameModuleExecutor(
         }
         delay(750L)
 
+        // The supplied 1536x691 game capture maps to the app's 2400x1080
+        // coordinate space. Restrict OCR to the blue action button in the
+        // resource card so chat/map text cannot be mistaken for the action.
         val gatherLabel = tapTextButton(
             a11y,
-            labels = listOf("Сбор", "Собрать", "Собирать")
+            labels = listOf("Сбор", "Собрать", "Собирать"),
+            roiBase2400 = Rect(800, 520, 1180, 690)
         ) ?: return TaskOutcome.FatalError(
-            "Карточка залежи открыта, но OCR не подтвердил кнопку «Сбор». Следующие нажатия отменены"
+            "Карточка залежи открыта, но в области синей кнопки OCR не подтвердил «Сбор». Нажатия отменены"
         )
         onLog("Нажата кнопка «$gatherLabel»")
         delay(750L)
@@ -317,17 +321,43 @@ class GameModuleExecutor(
                 onLog("Выбран существующий свободный отряд: «$marchLabel»")
             }
             GemNextStep.CREATE_NEW_MARCH -> {
-                val newTroopsLabel = tapTextButton(a11y, labels = listOf("Новые войска"))
-                    ?: return TaskOutcome.FatalError(
-                        "Не найдена кнопка «Новые войска». Создание нового марша отменено"
-                    )
-                onLog("Открыт экран «$newTroopsLabel»; автоматический выбор игры не меняется")
+                // On the gather chooser, "Новые войска" is a blue card
+                // near the upper-right. Search only inside that card.
+                val newTroopsLabel = tapTextButton(
+                    a11y,
+                    labels = listOf("Новые войска"),
+                    roiBase2400 = Rect(1740, 130, 2120, 300)
+                ) ?: return TaskOutcome.FatalError(
+                    "На экране выбора отряда в области синей карточки не найдена кнопка «Новые войска»"
+                )
+                onLog("Открыта карточка «$newTroopsLabel»; автоматический выбор войск и командиров не меняется")
                 delay(700L)
 
-                val marchLabel = tapTextButton(a11y, labels = listOf("На марш"))
-                    ?: return TaskOutcome.FatalError(
-                        "На экране новых войск не найдена кнопка «На марш»"
-                    )
+                // Confirm the troop-selection window by its title before
+                // touching the orange dispatch button.
+                val troopFrame = capture.captureSingleFrame()
+                    ?: return TaskOutcome.FatalError("Не удалось проверить окно «Новые войска»")
+                val troopWindowConfirmed = try {
+                    vision.findTextMatch(
+                        screenshot = troopFrame,
+                        expectedText = "Новые войска",
+                        roiBase2400 = Rect(1000, 20, 1450, 120),
+                        minWordConfidence = 45
+                    ).found
+                } finally {
+                    troopFrame.recycle()
+                }
+                if (!troopWindowConfirmed) {
+                    return TaskOutcome.FatalError("Заголовок окна «Новые войска» не подтверждён; отправка отменена")
+                }
+
+                val marchLabel = tapTextButton(
+                    a11y,
+                    labels = listOf("На марш"),
+                    roiBase2400 = Rect(1400, 860, 1860, 1030)
+                ) ?: return TaskOutcome.FatalError(
+                    "В нижней правой области окна «Новые войска» не найдена кнопка «На марш»"
+                )
                 onLog("Подтверждена отправка: «$marchLabel»")
             }
             else -> return TaskOutcome.RetryLater(15_000L, plan.nextStep.title)
@@ -374,7 +404,8 @@ class GameModuleExecutor(
      */
     private suspend fun tapTextButton(
         a11y: BotAccessibilityService,
-        labels: List<String>
+        labels: List<String>,
+        roiBase2400: Rect? = null
     ): String? {
         val screen = capture.captureSingleFrame() ?: return null
         return try {
@@ -382,6 +413,7 @@ class GameModuleExecutor(
                 val match = vision.findTextMatch(
                     screenshot = screen,
                     expectedText = label,
+                    roiBase2400 = roiBase2400,
                     minWordConfidence = 45
                 )
                 if (match.found && match.confidence >= 0.45) {
