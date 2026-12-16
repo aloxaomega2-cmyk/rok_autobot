@@ -433,7 +433,11 @@ class GameModuleExecutor(
                 try {
                     closeGem = GemFieldAnalyzer.analyze(
                         vision.detectObjects(closeFrame, confidenceThreshold = 0.25f)
-                    ).zoomedGems.maxByOrNull { it.confidence }
+                    ).zoomedGems.minByOrNull { candidate ->
+                        val x = candidate.bounds.centerX() / closeFrame.width * 2400f
+                        val y = candidate.bounds.centerY() / closeFrame.height * 1080f
+                        kotlin.math.hypot((x - 1200f).toDouble(), (y - 540f).toDouble())
+                    }
                 } finally {
                     closeFrame.recycle()
                 }
@@ -448,8 +452,11 @@ class GameModuleExecutor(
             try {
                 val exactCloseGem = GemFieldAnalyzer.analyze(
                     vision.detectObjects(closeFrame, confidenceThreshold = 0.25f)
-                ).zoomedGems.maxByOrNull { it.confidence }
-                    ?: return TaskOutcome.FatalError("Gem-zoom исчез до подтверждённого нажатия")
+                ).zoomedGems.minByOrNull { candidate ->
+                    val x = candidate.bounds.centerX() / closeFrame.width * 2400f
+                    val y = candidate.bounds.centerY() / closeFrame.height * 1080f
+                    kotlin.math.hypot((x - 1200f).toDouble(), (y - 540f).toDouble())
+                } ?: return TaskOutcome.FatalError("Gem-zoom исчез до подтверждённого нажатия")
                 dispatchGemX = exactCloseGem.bounds.centerX() / closeFrame.width * 2400f
                 dispatchGemY = exactCloseGem.bounds.centerY() / closeFrame.height * 1080f
             } finally {
