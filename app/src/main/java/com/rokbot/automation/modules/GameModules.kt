@@ -389,17 +389,29 @@ class GameModuleExecutor(
 
         // A distant icon has priority. It must first transition to a close Gem-zoom
         // detection before the resource card can be opened.
-        val target = (snapshot.distantGems.ifEmpty { snapshot.zoomedGems })
-            .filterNot { detection ->
-                val x = detection.bounds.centerX() / frame.width * 2400f
-                val y = detection.bounds.centerY() / frame.height * 1080f
-                recentlyDispatchedGems.any { sent ->
-                    sent.label.equals(detection.label, ignoreCase = true) &&
-                        kotlin.math.hypot((sent.x - x).toDouble(), (sent.y - y).toDouble()) < 90.0
-                }
+        // Prefer Gem-zoom when the map is already close. Otherwise pick one
+        // distant marker and transition through its close-scale counterpart.
+        val visibleTargets = if (snapshot.zoomedGems.isNotEmpty()) {
+            snapshot.zoomedGems
+        } else {
+            snapshot.distantGems
+        }
+        val freshTargets = visibleTargets.filterNot { detection ->
+            val x = detection.bounds.centerX() / frame.width * 2400f
+            val y = detection.bounds.centerY() / frame.height * 1080f
+            // Keep this radius small: deposits can be close together. The old
+            // 90px screen-coordinate exclusion could hide neighbouring gems.
+            recentlyDispatchedGems.any { sent ->
+                sent.label.equals(detection.label, ignoreCase = true) &&
+                    kotlin.math.hypot((sent.x - x).toDouble(), (sent.y - y).toDouble()) < 28.0
             }
-            .maxByOrNull { it.confidence }
-            ?: return TaskOutcome.RetryLater(15_000L, "Видимые залежи уже недавно обработаны")
+        }
+        onLog("Кандидатов на экране: ${visibleTargets.size}; новых: ${freshTargets.size}")
+        val target = freshTargets.maxByOrNull { it.confidence }
+            ?: return TaskOutcome.RetryLater(
+                1_500L,
+                "Все видимые цели недавно обработаны; повторно проверю экран, не останавливая бота"
+            )
 
         val targetX = target.bounds.centerX() / frame.width * 2400f
         val targetY = target.bounds.centerY() / frame.height * 1080f
@@ -453,10 +465,12 @@ class GameModuleExecutor(
         delay(420L)
         val gatherLabel = tapGatherButton(a11y, onLog)
         if (gatherLabel == null) {
-            a11y.pressBack()
+            // Never send GLOBAL_ACTION_BACK here: on the world map the game
+            // interprets it as an exit request. Leave the resource card open;
+            // the next retry will inspect the same card again.
             return TaskOutcome.RetryLater(
                 1_500L,
-                "Карточка залежи открыта, но OCR не распознал «СБОР». Закрыл карточку и повторю попытку"
+                "Кнопка «СБОР» не подтверждена; оставил карточку открытой и повторю распознавание без «Назад»"
             )
         }
         onLog("Нажата кнопка «$gatherLabel»")
@@ -616,46 +630,57 @@ class GameModuleExecutor(
         a11y: BotAccessibilityService,
         onLog: (String) -> Unit
     ): String? {
-        val screen = capture.captureSingleFrame() ?: return null
-        val roi = Rect(790, 495, 1200, 720)
-        return try {
-            val buttonText = vision.readTextInRoi(screen, roi)
-            val buttonNormalized = buttonText.lowercase()
-                .replace(Regex("""[^\p{L}\p{N}]"""), "")
-                        onLog("OCR кнопки сбора: " + buttonText.take(48).ifBlank { "(пусто)" })
+        // The resource card can take a moment to animate in. Retry OCR on fresh
+        // frames rather than using Android/game Back, which can open the exit prompt.
+        repeat(3) { attempt ->
+            val screen = capture.captureSingleFrame() ?: return null
+            try {
+                val buttonRoi = Rect(700, 440, 1320, 760)
+                val buttonText = vision.readTextInRoi(screen, buttonRoi)
+                val buttonNormalized = buttonText.lowercase()
+                    .replace(Regex("""[^\p{L}\p{N}]"""), "")
+                onLog(
+                    "OCR «СБОР» (${attempt + 1}/3): " +
+                        buttonText.take(48).ifBlank { "(пусто)" }
+                )
 
-            if (buttonNormalized.contains("сбор")) {
-                // The crop contains only the blue gather button.
-                return if (a11y.humanTap(990f, 605f)) "СБОР" else null
+                // Wider title crop tolerates a small camera offset and OCR layout differences.
+                val titleRoi = Rect(650, 120, 1500, 370)
+                val titleText = vision.readTextInRoi(screen, titleRoi)
+                val titleNormalized = titleText.lowercase()
+                    .replace(Regex("""[^\p{L}\p{N}]"""), "")
+                val titleConfirmed =
+                    titleNormalized.contains("залеж") ||
+                    titleNormalized.contains("самоцвет") ||
+                    vision.findTextMatch(
+                        screenshot = screen,
+                        expectedText = "Залежи",
+                        roiBase2400 = titleRoi,
+                        minWordConfidence = 25
+                    ).found
+
+                val buttonConfirmed = buttonNormalized.contains("сбор") ||
+                    vision.findTextMatch(
+                        screenshot = screen,
+                        expectedText = "Сбор",
+                        roiBase2400 = buttonRoi,
+                        minWordConfidence = 25
+                    ).found
+
+                if (buttonConfirmed || titleConfirmed) {
+                    onLog(
+                        if (buttonConfirmed) "Кнопка «СБОР» подтверждена OCR"
+                        else "Карточка залежи подтверждена по заголовку; использую известное положение кнопки"
+                    )
+                    // Center of the blue button in the supplied 1536x691 frame.
+                    return if (a11y.humanTap(990f, 605f)) "СБОР" else null
+                }
+            } finally {
+                screen.recycle()
             }
-
-            // Try the corrected hOCR word-box parser before using a fixed point.
-            val hocrMatch = vision.findTextMatch(
-                screenshot = screen,
-                expectedText = "Сбор",
-                roiBase2400 = roi,
-                minWordConfidence = 30
-            )
-            if (hocrMatch.found) {
-                onLog("Кнопка «Сбор» подтверждена по hOCR")
-                return if (a11y.humanTap(hocrMatch.centerX, hocrMatch.centerY)) "СБОР" else null
-            }
-
-            // Low-contrast blue text may defeat OCR. In that case, verify the
-            // resource-card title before tapping the known button center.
-            val titleText = vision.readTextInRoi(screen, Rect(840, 210, 1320, 325))
-            val titleNormalized = titleText.lowercase()
-                .replace(Regex("""[^\p{L}\p{N}]"""), "")
-                        onLog("OCR заголовка карточки: " + titleText.take(56).ifBlank { "(пусто)" })
-            val isGemCard = titleNormalized.contains("залеж") ||
-                titleNormalized.contains("самоцвет")
-            if (!isGemCard) return null
-
-            onLog("Карточка залежи подтверждена по заголовку; нажимаю центр кнопки «СБОР»")
-            if (a11y.humanTap(990f, 605f)) "СБОР" else null
-        } finally {
-            screen.recycle()
+            if (attempt < 2) delay(350L)
         }
+        return null
     }
 
     /**
