@@ -622,7 +622,7 @@ class GameModuleExecutor(
             val buttonText = vision.readTextInRoi(screen, roi)
             val buttonNormalized = buttonText.lowercase()
                 .replace(Regex("""[^\p{L}\p{N}]"""), "")
-            onLog("OCR кнопки сбора: \${buttonText.take(48).ifBlank { "(пусто)" }}")
+                        onLog("OCR кнопки сбора: " + buttonText.take(48).ifBlank { "(пусто)" })
 
             if (buttonNormalized.contains("сбор")) {
                 // The crop contains only the blue gather button.
@@ -646,7 +646,7 @@ class GameModuleExecutor(
             val titleText = vision.readTextInRoi(screen, Rect(840, 210, 1320, 325))
             val titleNormalized = titleText.lowercase()
                 .replace(Regex("""[^\p{L}\p{N}]"""), "")
-            onLog("OCR заголовка карточки: \${titleText.take(56).ifBlank { "(пусто)" }}")
+                        onLog("OCR заголовка карточки: " + titleText.take(56).ifBlank { "(пусто)" })
             val isGemCard = titleNormalized.contains("залеж") ||
                 titleNormalized.contains("самоцвет")
             if (!isGemCard) return null
