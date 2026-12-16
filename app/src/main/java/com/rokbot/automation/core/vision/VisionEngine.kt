@@ -219,7 +219,7 @@ class VisionEngine(private val context: Context) {
                 api.getHOCRText(0).orEmpty()
             }
 
-            val words = Regex("(?is)<span\\b([^>]*)>(.*?)</span>")
+            val words = Regex("""(?is)<span\b(?=[^>]*\bocrx_word\b)([^>]*)>(.*?)</span>""")
                 .findAll(hocr)
                 .mapNotNull { match ->
                     val attributes = match.groupValues[1]

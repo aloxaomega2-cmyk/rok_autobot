@@ -276,49 +276,36 @@ class GameModuleExecutor(
         val route = config.gemScanSequence.take(8).ifEmpty {
             AccountConfig(config.accountId).gemScanSequence
         }
-        val pauseMs = config.gemScanPauseMs.coerceIn(700L, 8_000L)
+        val pauseMs = config.gemScanPauseMs.coerceIn(500L, 5_000L)
         val maxSwipesPerPass = 32
         var completedSwipes = 0
         onLog("Маршрут сканирования: ${route.size} шагов; пауза ${pauseMs} мс")
 
-        // Normalize the starting view once per service lifetime. If close-scale
-        // gem markers remain after the pinch, try up to two additional pinches.
+        // One modest zoom-out only when no gem is currently visible.
+        // If Gem-zoom is already on screen, the dispatch path taps it directly.
         if (!wideMapScaleRequested) {
-            onLog("Подготавливаю дальний масштаб карты перед первым маршрутом")
+            onLog("Первичная настройка масштаба: один умеренный жест отдаления")
             if (!a11y.humanPinchZoomOut()) {
                 return TaskOutcome.FatalError("Не удалось отдалить карту перед сканированием")
             }
-            delay(700L)
-            var wideScaleObserved = false
-            for (attempt in 0..2) {
-                val scaleFrame = capture.captureSingleFrame()
-                    ?: return TaskOutcome.RetryLater(8_000L, "Не удалось проверить масштаб карты")
-                val scaleSnapshot = try {
-                    GemFieldAnalyzer.analyze(
-                        vision.detectObjects(scaleFrame, confidenceThreshold = 0.25f)
-                    )
-                } finally {
-                    scaleFrame.recycle()
-                }
-                if (scaleSnapshot.cityButtonCount == 0) {
-                    return TaskOutcome.RetryLater(15_000L, "После отдаления не подтверждена мировая карта")
-                }
-                if (scaleSnapshot.distantGems.isNotEmpty() || scaleSnapshot.zoomedGems.isEmpty()) {
-                    wideScaleObserved = true
-                    break
-                }
-                if (attempt < 2) {
-                    onLog("На экране ещё ближние маркеры; повторяю отдаление карты")
-                    if (!a11y.humanPinchZoomOut()) {
-                        return TaskOutcome.FatalError("Повторное отдаление карты не выполнено")
-                    }
-                    delay(700L)
-                }
+            delay(450L)
+            val scaleFrame = capture.captureSingleFrame()
+                ?: return TaskOutcome.RetryLater(2_000L, "Не удалось проверить масштаб карты")
+            val scaleSnapshot = try {
+                GemFieldAnalyzer.analyze(
+                    vision.detectObjects(scaleFrame, confidenceThreshold = 0.25f)
+                )
+            } finally {
+                scaleFrame.recycle()
+            }
+            if (scaleSnapshot.cityButtonCount == 0) {
+                return TaskOutcome.RetryLater(2_000L, "После отдаления не подтверждена мировая карта")
             }
             wideMapScaleRequested = true
-            if (!wideScaleObserved) {
-                onLog("Масштаб не удалось подтвердить по маркерам, продолжаю только после ограниченных жестов отдаления")
-            }
+            onLog(
+                "Масштаб после начального жеста: Gem-z-out ${scaleSnapshot.distantGems.size}, " +
+                    "Gem-zoom ${scaleSnapshot.zoomedGems.size}"
+            )
         }
 
         for ((stepIndex, step) in route.withIndex()) {
@@ -385,8 +372,8 @@ class GameModuleExecutor(
         }
 
         return TaskOutcome.RetryLater(
-            15_000L,
-            "Проход завершён: $completedSwipes свайпов, гемы не найдены; следующий проход повторит маршрут"
+            1_000L,
+            "Проход завершён: $completedSwipes свайпов, гемы не найдены; начинаю следующий проход"
         )
     }
 
@@ -424,59 +411,56 @@ class GameModuleExecutor(
         var dispatchGemX = targetX
         var dispatchGemY = targetY
         if (target.label.equals("gem-z-out", ignoreCase = true)) {
-            onLog("Нажат Gem-z-out; ожидаю приближения и распознавания Gem-zoom")
-            var closeGem: com.rokbot.automation.core.vision.YoloDetection? = null
-            for (attempt in 0..2) {
-                delay(if (attempt == 0) 850L else 550L)
+            onLog("Нажат Gem-z-out; ищу Gem-zoom после перехода камеры")
+            var closePoint: Pair<Float, Float>? = null
+            for (attempt in 0..1) {
+                delay(if (attempt == 0) 550L else 400L)
                 val closeFrame = capture.captureSingleFrame()
-                    ?: return TaskOutcome.FatalError("Не удалось получить кадр приближённой карты")
+                    ?: return TaskOutcome.RetryLater(1_500L, "Не удалось получить кадр приближённой карты")
                 try {
-                    closeGem = GemFieldAnalyzer.analyze(
+                    val closeGem = GemFieldAnalyzer.analyze(
                         vision.detectObjects(closeFrame, confidenceThreshold = 0.25f)
                     ).zoomedGems.minByOrNull { candidate ->
                         val x = candidate.bounds.centerX() / closeFrame.width * 2400f
                         val y = candidate.bounds.centerY() / closeFrame.height * 1080f
                         kotlin.math.hypot((x - 1200f).toDouble(), (y - 540f).toDouble())
                     }
+                    if (closeGem != null) {
+                        closePoint = (
+                            closeGem.bounds.centerX() / closeFrame.width * 2400f
+                        ) to (
+                            closeGem.bounds.centerY() / closeFrame.height * 1080f
+                        )
+                        break
+                    }
                 } finally {
                     closeFrame.recycle()
                 }
-                if (closeGem != null) break
             }
-            if (closeGem == null) {
-                return TaskOutcome.FatalError("После Gem-z-out не найден Gem-zoom; дальнейшие нажатия отменены")
-            }
-
-            val closeFrame = capture.captureSingleFrame()
-                ?: return TaskOutcome.FatalError("Не удалось повторно проверить Gem-zoom")
-            try {
-                val exactCloseGem = GemFieldAnalyzer.analyze(
-                    vision.detectObjects(closeFrame, confidenceThreshold = 0.25f)
-                ).zoomedGems.minByOrNull { candidate ->
-                    val x = candidate.bounds.centerX() / closeFrame.width * 2400f
-                    val y = candidate.bounds.centerY() / closeFrame.height * 1080f
-                    kotlin.math.hypot((x - 1200f).toDouble(), (y - 540f).toDouble())
-                } ?: return TaskOutcome.FatalError("Gem-zoom исчез до подтверждённого нажатия")
-                dispatchGemX = exactCloseGem.bounds.centerX() / closeFrame.width * 2400f
-                dispatchGemY = exactCloseGem.bounds.centerY() / closeFrame.height * 1080f
-            } finally {
-                closeFrame.recycle()
-            }
+            val point = closePoint ?: return TaskOutcome.RetryLater(
+                1_500L,
+                "После Gem-z-out пока не найден Gem-zoom; повторю поиск без остановки бота"
+            )
+            dispatchGemX = point.first
+            dispatchGemY = point.second
             if (!a11y.humanTap(dispatchGemX, dispatchGemY)) {
-                return TaskOutcome.FatalError("Не удалось нажать на Gem-zoom")
+                return TaskOutcome.RetryLater(1_500L, "Не удалось нажать на Gem-zoom; повторю попытку")
             }
+        } else {
+            onLog("Gem-zoom уже виден: нажимаю ближнюю залежь напрямую, без дополнительного приближения")
         }
 
-        delay(650L)
-        val gatherLabel = tapTextButton(
-            a11y,
-            labels = listOf("Сбор", "Собрать", "Собирать"),
-            roiBase2400 = Rect(800, 520, 1180, 690)
-        ) ?: return TaskOutcome.FatalError(
-            "Карточка залежи открыта, но OCR не подтвердил кнопку «Сбор»"
-        )
+        delay(420L)
+        val gatherLabel = tapGatherButton(a11y, onLog)
+        if (gatherLabel == null) {
+            a11y.pressBack()
+            return TaskOutcome.RetryLater(
+                1_500L,
+                "Карточка залежи открыта, но OCR не распознал «СБОР». Закрыл карточку и повторю попытку"
+            )
+        }
         onLog("Нажата кнопка «$gatherLabel»")
-        delay(650L)
+        delay(450L)
 
         when (plan.nextStep) {
             GemNextStep.USE_EXISTING_MARCH -> {
@@ -501,7 +485,7 @@ class GameModuleExecutor(
                 if (!a11y.humanTap(marchX, marchY)) {
                     return TaskOutcome.FatalError("Не удалось выбрать возвращающийся/свободный марш")
                 }
-                delay(550L)
+                delay(400L)
                 val marchLabel = tapTextButton(
                     a11y,
                     labels = listOf("На марш"),
@@ -518,7 +502,7 @@ class GameModuleExecutor(
                     roiBase2400 = Rect(1740, 130, 2120, 300)
                 ) ?: return TaskOutcome.FatalError("Не найдена карточка «Новые войска»")
                 onLog("Открыто «$newTroopsLabel»; автоматический выбор игры остаётся без изменений")
-                delay(700L)
+                delay(500L)
 
                 val troopFrame = capture.captureSingleFrame()
                     ?: return TaskOutcome.FatalError("Не удалось проверить окно «Новые войска»")
@@ -548,7 +532,7 @@ class GameModuleExecutor(
             else -> return TaskOutcome.RetryLater(15_000L, plan.nextStep.title)
         }
 
-        delay(1_200L)
+        delay(850L)
         val verifyFrame = capture.captureSingleFrame()
             ?: return TaskOutcome.FatalError("После «На марш» не удалось проверить состояние")
         val after = try {
@@ -586,7 +570,7 @@ class GameModuleExecutor(
             return TaskOutcome.Success
         }
         wideMapScaleRequested = true
-        delay(750L)
+        delay(450L)
         var zoomCheckCompleted = false
         for (attempt in 0..1) {
             val zoomCheckFrame = capture.captureSingleFrame() ?: break
@@ -613,7 +597,7 @@ class GameModuleExecutor(
             if (attempt == 0) {
                 onLog("Карта всё ещё показывает Gem-zoom; выполняю ещё один жест отдаления")
                 if (!a11y.humanPinchZoomOut()) break
-                delay(750L)
+                delay(450L)
             }
         }
         if (!zoomCheckCompleted) {
@@ -622,6 +606,29 @@ class GameModuleExecutor(
 
         onLog("Цикл гемосбора завершён; следующий проход начнётся с дальнего масштаба")
         return TaskOutcome.Success
+    }
+
+    /**
+     * Verify the blue gather-button label in a tight crop, then tap its known
+     * center. The text-only OCR path is a fallback for hOCR word-box failures.
+     */
+    private suspend fun tapGatherButton(
+        a11y: BotAccessibilityService,
+        onLog: (String) -> Unit
+    ): String? {
+        val screen = capture.captureSingleFrame() ?: return null
+        val roi = Rect(790, 495, 1200, 720)
+        return try {
+            val text = vision.readTextInRoi(screen, roi)
+            val normalized = text.lowercase().replace(Regex("""[^\p{L}\p{N}]"""), "")
+            onLog("OCR кнопки сбора: \${text.take(48).ifBlank { "(пусто)" }}")
+            if (!normalized.contains("сбор")) return null
+
+            // Center of the blue «СБОР» button in the user's 1536x691 game layout.
+            if (a11y.humanTap(990f, 605f)) "СБОР" else null
+        } finally {
+            screen.recycle()
+        }
     }
 
     /**

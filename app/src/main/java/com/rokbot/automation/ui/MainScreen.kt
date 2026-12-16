@@ -446,11 +446,11 @@ fun MainScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Slider(
-                        value = accountConfig.gemScanPauseMs.coerceIn(700L, 8000L).toFloat(),
+                        value = accountConfig.gemScanPauseMs.coerceIn(500L, 5000L).toFloat(),
                         onValueChange = { raw ->
                             onAccountConfigChange(accountConfig.copy(gemScanPauseMs = raw.toLong()))
                         },
-                        valueRange = 700f..8000f
+                        valueRange = 500f..5000f
                     )
                     Text(
                         "Один проход ограничен 32 свайпами. После отправки марша бот отдаляет карту и запускает следующий проход.",
@@ -498,7 +498,7 @@ fun MainScreen(
                         },
                         valueRange = 37f..45f
                     )
-                    Text("Пауза между циклами: ${globalSettings.cyclePauseSec} сек")
+                    Text("Пауза после обычных задач (гемосбор её не использует): ${globalSettings.cyclePauseSec} сек")
                     Slider(
                         value = globalSettings.cyclePauseSec.toFloat(),
                         onValueChange = { onGlobalChange(globalSettings.copy(cyclePauseSec = it.toInt())) },

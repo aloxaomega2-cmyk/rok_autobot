@@ -86,7 +86,7 @@ data class AccountConfig(
         GemScanStep(GemSwipeDirection.DOWN, 1)
     ),
     /** Pause after each map swipe before capturing and scanning the next frame. */
-    val gemScanPauseMs: Long = 1600L,
+    val gemScanPauseMs: Long = 900L,
     val academyBranch: AcademyBranch = AcademyBranch.ECONOMIC,
     val moduleIntervalsSec: Map<ModuleType, Long> = ModuleType.entries.associateWith { it.defaultIntervalSec }
 )

@@ -178,10 +178,15 @@ class TaskScheduler(
                         repo.saveGlobalSettings(settings.copy(activeAccount = newAcc))
                         buildInitialQueue(repo.loadGlobalSettings())
                     } else if (settings.sessionMode == SessionMode.LONG_24_7) {
-                        val intervalSec = accountConfig.moduleIntervalsSec[nextTask.module]
-                            ?: nextTask.module.defaultIntervalSec
-                        val jitterMs = Random.nextLong(5_000L, 25_000L)
-                        val nextRun = finishedAt + intervalSec * 1000L + jitterMs
+                        val isGemLoop = nextTask.module == ModuleType.RESOURCE_GATHERING
+                        val intervalMs = if (isGemLoop) {
+                            1_000L
+                        } else {
+                            val intervalSec = accountConfig.moduleIntervalsSec[nextTask.module]
+                                ?: nextTask.module.defaultIntervalSec
+                            intervalSec * 1000L + Random.nextLong(5_000L, 25_000L)
+                        }
+                        val nextRun = finishedAt + intervalMs
                         repo.saveNextModuleTimestamp(nextTask.accountId, nextTask.module, nextRun)
                         taskQueue.add(nextTask.copy(nextRunElapsedMs = nextRun, retryCount = 0))
                     }
@@ -213,7 +218,14 @@ class TaskScheduler(
             }
 
             captureManager.pauseToIdleSurface()
-            delay(settings.cyclePauseSec * 1000L)
+            // Gem scans already contain their own per-swipe wait; skip the
+            // unrelated global cycle pause so the route can continue promptly.
+            val idlePauseMs = if (nextTask.module == ModuleType.RESOURCE_GATHERING) {
+                250L
+            } else {
+                settings.cyclePauseSec * 1000L
+            }
+            delay(idlePauseMs)
         }
     }
 

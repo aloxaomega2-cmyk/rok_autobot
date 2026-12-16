@@ -99,7 +99,7 @@ class BotAccessibilityService : AccessibilityService() {
         startY: Float,
         endX: Float,
         endY: Float,
-        durationMs: Long = Random.nextLong(380L, 620L)
+        durationMs: Long = Random.nextLong(240L, 380L)
     ): Boolean {
         val sx = scaleX(startX) + Random.nextInt(-6, 7)
         val sy = scaleY(startY) + Random.nextInt(-6, 7)
@@ -113,7 +113,7 @@ class BotAccessibilityService : AccessibilityService() {
             quadTo(ctrlX, ctrlY, ex, ey)
         }
         val ok = dispatchStroke(path, durationMs)
-        delay(Random.nextLong(220L, 450L))
+        delay(Random.nextLong(120L, 220L))
         return ok
     }
 
@@ -121,8 +121,8 @@ class BotAccessibilityService : AccessibilityService() {
     suspend fun humanPinchZoomOut(
         centerX: Float = 1200f,
         centerY: Float = 540f,
-        startDistance: Float = 340f,
-        endDistance: Float = 105f,
+        startDistance: Float = 227f,
+        endDistance: Float = 70f,
         durationMs: Long = 420L
     ): Boolean {
         val leftStartX = scaleX(centerX - startDistance)
@@ -133,11 +133,11 @@ class BotAccessibilityService : AccessibilityService() {
 
         val leftPath = Path().apply {
             moveTo(leftStartX, centerPixelY)
-            quadTo(scaleX(centerX - 220f), centerPixelY, leftEndX, centerPixelY)
+            quadTo(scaleX(centerX - 147f), centerPixelY, leftEndX, centerPixelY)
         }
         val rightPath = Path().apply {
             moveTo(rightStartX, centerPixelY)
-            quadTo(scaleX(centerX + 220f), centerPixelY, rightEndX, centerPixelY)
+            quadTo(scaleX(centerX + 147f), centerPixelY, rightEndX, centerPixelY)
         }
 
         val ok = suspendCancellableCoroutine { cont ->
@@ -160,7 +160,7 @@ class BotAccessibilityService : AccessibilityService() {
             )
             if (!dispatched && cont.isActive) cont.resume(false)
         }
-        delay(650L)
+        delay(400L)
         return ok
     }
 
