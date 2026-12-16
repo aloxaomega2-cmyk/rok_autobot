@@ -68,6 +68,20 @@ class ProfileRepository(context: Context) {
             prefs.getLong("interval_${module.name}", module.defaultIntervalSec)
         }
 
+        val scanSequence = prefs.getString("gem_scan_sequence", null)
+            ?.split("|")
+            ?.mapNotNull { token ->
+                val parts = token.split(":")
+                val direction = parts.firstOrNull()?.let {
+                    runCatching { GemSwipeDirection.valueOf(it) }.getOrNull()
+                } ?: return@mapNotNull null
+                val count = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 10) ?: 1
+                GemScanStep(direction, count)
+            }
+            ?.take(8)
+            ?.takeIf { it.isNotEmpty() }
+            ?: default.gemScanSequence
+
         return AccountConfig(
             accountId = accountId,
             enabledModules = enabledSet,
@@ -77,6 +91,8 @@ class ProfileRepository(context: Context) {
             maxGemGatherMarches = prefs.getInt("max_gem_gather_marches", default.maxGemGatherMarches)
                 .coerceIn(1, prefs.getInt("total_march_slots", default.totalMarchSlots).coerceIn(1, 7)),
             enableGemDispatch = prefs.getBoolean("enable_gem_dispatch", default.enableGemDispatch),
+            gemScanSequence = scanSequence,
+            gemScanPauseMs = prefs.getLong("gem_scan_pause_ms", default.gemScanPauseMs).coerceIn(700L, 8000L),
             academyBranch = branch,
             moduleIntervalsSec = intervals
         )
@@ -93,6 +109,11 @@ class ProfileRepository(context: Context) {
                 config.maxGemGatherMarches.coerceIn(1, config.totalMarchSlots.coerceIn(1, 7))
             )
             .putBoolean("enable_gem_dispatch", config.enableGemDispatch)
+            .putString(
+                "gem_scan_sequence",
+                config.gemScanSequence.take(8).joinToString("|") { "${it.direction.name}:${it.count.coerceIn(1, 10)}" }
+            )
+            .putLong("gem_scan_pause_ms", config.gemScanPauseMs.coerceIn(700L, 8000L))
             .putString("academy_branch", config.academyBranch.name)
         config.moduleIntervalsSec.forEach { (module, sec) ->
             editor.putLong("interval_${module.name}", sec)

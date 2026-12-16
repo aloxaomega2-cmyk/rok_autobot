@@ -42,6 +42,24 @@ enum class AcademyBranch(val ruLabel: String) {
     MILITARY("Военная")
 }
 
+enum class GemSwipeDirection(
+    val title: String,
+    val startX: Float,
+    val startY: Float,
+    val endX: Float,
+    val endY: Float
+) {
+    LEFT("Свайп влево", 1840f, 520f, 560f, 520f),
+    RIGHT("Свайп вправо", 560f, 520f, 1840f, 520f),
+    UP("Свайп вверх", 1200f, 850f, 1200f, 280f),
+    DOWN("Свайп вниз", 1200f, 280f, 1200f, 850f)
+}
+
+data class GemScanStep(
+    val direction: GemSwipeDirection,
+    val count: Int = 2
+)
+
 data class AccountConfig(
     val accountId: AccountId,
     val enabledModules: Set<ModuleType> = setOf(
@@ -60,6 +78,15 @@ data class AccountConfig(
     val maxGemGatherMarches: Int = 3,
     /** Explicit opt-in. False keeps the bot in read-only observation mode. */
     val enableGemDispatch: Boolean = false,
+    /** Ordered map-swipe route. Each entry is executed count times before the next entry. */
+    val gemScanSequence: List<GemScanStep> = listOf(
+        GemScanStep(GemSwipeDirection.LEFT, 2),
+        GemScanStep(GemSwipeDirection.DOWN, 1),
+        GemScanStep(GemSwipeDirection.RIGHT, 2),
+        GemScanStep(GemSwipeDirection.DOWN, 1)
+    ),
+    /** Pause after each map swipe before capturing and scanning the next frame. */
+    val gemScanPauseMs: Long = 1600L,
     val academyBranch: AcademyBranch = AcademyBranch.ECONOMIC,
     val moduleIntervalsSec: Map<ModuleType, Long> = ModuleType.entries.associateWith { it.defaultIntervalSec }
 )

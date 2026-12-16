@@ -117,6 +117,53 @@ class BotAccessibilityService : AccessibilityService() {
         return ok
     }
 
+    /** Pinch inward on the map to zoom out one level. */
+    suspend fun humanPinchZoomOut(
+        centerX: Float = 1200f,
+        centerY: Float = 540f,
+        startDistance: Float = 340f,
+        endDistance: Float = 105f,
+        durationMs: Long = 420L
+    ): Boolean {
+        val leftStartX = scaleX(centerX - startDistance)
+        val rightStartX = scaleX(centerX + startDistance)
+        val centerPixelY = scaleY(centerY)
+        val leftEndX = scaleX(centerX - endDistance)
+        val rightEndX = scaleX(centerX + endDistance)
+
+        val leftPath = Path().apply {
+            moveTo(leftStartX, centerPixelY)
+            quadTo(scaleX(centerX - 220f), centerPixelY, leftEndX, centerPixelY)
+        }
+        val rightPath = Path().apply {
+            moveTo(rightStartX, centerPixelY)
+            quadTo(scaleX(centerX + 220f), centerPixelY, rightEndX, centerPixelY)
+        }
+
+        val ok = suspendCancellableCoroutine { cont ->
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(leftPath, 0L, durationMs))
+                .addStroke(GestureDescription.StrokeDescription(rightPath, 0L, durationMs))
+                .build()
+            val dispatched = dispatchGesture(
+                gesture,
+                object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(true)
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (cont.isActive) cont.resume(false)
+                    }
+                },
+                null
+            )
+            if (!dispatched && cont.isActive) cont.resume(false)
+        }
+        delay(650L)
+        return ok
+    }
+
     suspend fun pressBack(): Boolean {
         val ok = performGlobalAction(GLOBAL_ACTION_BACK)
         delay(Random.nextLong(350L, 600L))
