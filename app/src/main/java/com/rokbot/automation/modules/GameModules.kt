@@ -619,12 +619,39 @@ class GameModuleExecutor(
         val screen = capture.captureSingleFrame() ?: return null
         val roi = Rect(790, 495, 1200, 720)
         return try {
-            val text = vision.readTextInRoi(screen, roi)
-            val normalized = text.lowercase().replace(Regex("""[^\p{L}\p{N}]"""), "")
-            onLog("OCR кнопки сбора: \${text.take(48).ifBlank { "(пусто)" }}")
-            if (!normalized.contains("сбор")) return null
+            val buttonText = vision.readTextInRoi(screen, roi)
+            val buttonNormalized = buttonText.lowercase()
+                .replace(Regex("""[^\p{L}\p{N}]"""), "")
+            onLog("OCR кнопки сбора: \${buttonText.take(48).ifBlank { "(пусто)" }}")
 
-            // Center of the blue «СБОР» button in the user's 1536x691 game layout.
+            if (buttonNormalized.contains("сбор")) {
+                // The crop contains only the blue gather button.
+                return if (a11y.humanTap(990f, 605f)) "СБОР" else null
+            }
+
+            // Try the corrected hOCR word-box parser before using a fixed point.
+            val hocrMatch = vision.findTextMatch(
+                screenshot = screen,
+                expectedText = "Сбор",
+                roiBase2400 = roi,
+                minWordConfidence = 30
+            )
+            if (hocrMatch.found) {
+                onLog("Кнопка «Сбор» подтверждена по hOCR")
+                return if (a11y.humanTap(hocrMatch.centerX, hocrMatch.centerY)) "СБОР" else null
+            }
+
+            // Low-contrast blue text may defeat OCR. In that case, verify the
+            // resource-card title before tapping the known button center.
+            val titleText = vision.readTextInRoi(screen, Rect(840, 210, 1320, 325))
+            val titleNormalized = titleText.lowercase()
+                .replace(Regex("""[^\p{L}\p{N}]"""), "")
+            onLog("OCR заголовка карточки: \${titleText.take(56).ifBlank { "(пусто)" }}")
+            val isGemCard = titleNormalized.contains("залеж") ||
+                titleNormalized.contains("самоцвет")
+            if (!isGemCard) return null
+
+            onLog("Карточка залежи подтверждена по заголовку; нажимаю центр кнопки «СБОР»")
             if (a11y.humanTap(990f, 605f)) "СБОР" else null
         } finally {
             screen.recycle()
