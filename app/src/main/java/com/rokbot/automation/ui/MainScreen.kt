@@ -43,6 +43,8 @@ fun MainScreen(
     onPickVisionImage: () -> Unit,
     onRunVisionTest: () -> Unit
 ) {
+    var expandedSwipeMenuIndex by remember { mutableStateOf(-1) }
+
     val gemField = remember(visionDetections) {
         GemFieldAnalyzer.analyze(visionDetections)
     }
@@ -244,7 +246,8 @@ fun MainScreen(
                             Column(Modifier.weight(1f)) {
                                 Text(module.title, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    "Распознавание экрана и состояния маршей, без касаний",
+                                    if (accountConfig.enableGemDispatch) "Автосканирование карты и гемосбор"
+                                    else "Наблюдение за картой и состоянием маршей",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color.Gray
                                 )
@@ -314,9 +317,9 @@ fun MainScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Автоматические нажатия")
+                            Text("Автосканирование и автоматический гемосбор")
                             Text(
-                                "Сбор → существующий марш или новые войска → На марш",
+                                "Свайпы → Gem-z-out/Gem-zoom → сбор → отправка марша",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.Gray
                             )
@@ -334,7 +337,123 @@ fun MainScreen(
                         color = Color(0xFFFFCC80)
                     )
                     Text(
-                        "Возвращающиеся марши считаются занятыми до появления статуса «Свободен».",
+                        "Возвращающийся марш с коричневым значком уже доступен для переназначения; зелёная кирка означает сбор.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray
+                    )
+                }
+            }
+
+            item {
+                SectionCard("Маршрут автосканирования карты") {
+                    Text(
+                        "После каждого свайпа бот ждёт заданное время, сканирует новый кадр и переходит к следующему направлению, если гемов нет.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.Gray
+                    )
+                    accountConfig.gemScanSequence.forEachIndexed { index, step ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("${index + 1}.", color = Color.LightGray)
+                                Box {
+                                    OutlinedButton(onClick = { expandedSwipeMenuIndex = index }) {
+                                        Text(step.direction.title)
+                                    }
+                                    DropdownMenu(
+                                        expanded = expandedSwipeMenuIndex == index,
+                                        onDismissRequest = { expandedSwipeMenuIndex = -1 }
+                                    ) {
+                                        GemSwipeDirection.entries.forEach { direction ->
+                                            DropdownMenuItem(
+                                                text = { Text(direction.title) },
+                                                onClick = {
+                                                    val next = accountConfig.gemScanSequence.toMutableList()
+                                                    next[index] = step.copy(direction = direction)
+                                                    onAccountConfigChange(accountConfig.copy(gemScanSequence = next))
+                                                    expandedSwipeMenuIndex = -1
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                IconButton(
+                                    enabled = index > 0,
+                                    onClick = {
+                                        val next = accountConfig.gemScanSequence.toMutableList()
+                                        val item = next.removeAt(index)
+                                        next.add(index - 1, item)
+                                        onAccountConfigChange(accountConfig.copy(gemScanSequence = next))
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Переместить выше")
+                                }
+                                IconButton(
+                                    enabled = index < accountConfig.gemScanSequence.lastIndex,
+                                    onClick = {
+                                        val next = accountConfig.gemScanSequence.toMutableList()
+                                        val item = next.removeAt(index)
+                                        next.add(index + 1, item)
+                                        onAccountConfigChange(accountConfig.copy(gemScanSequence = next))
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Переместить ниже")
+                                }
+                                IconButton(
+                                    enabled = accountConfig.gemScanSequence.size > 1,
+                                    onClick = {
+                                        val next = accountConfig.gemScanSequence.toMutableList()
+                                        next.removeAt(index)
+                                        onAccountConfigChange(accountConfig.copy(gemScanSequence = next))
+                                    }
+                                ) {
+                                    Icon(Icons.Rounded.Delete, contentDescription = "Удалить шаг")
+                                }
+                            }
+                            Text("Количество свайпов: ${step.count}", style = MaterialTheme.typography.bodySmall)
+                            Slider(
+                                value = step.count.coerceIn(1, 10).toFloat(),
+                                onValueChange = { raw ->
+                                    val next = accountConfig.gemScanSequence.toMutableList()
+                                    next[index] = step.copy(count = raw.roundToInt().coerceIn(1, 10))
+                                    onAccountConfigChange(accountConfig.copy(gemScanSequence = next))
+                                },
+                                valueRange = 1f..10f,
+                                steps = 8
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val next = accountConfig.gemScanSequence + GemScanStep(GemSwipeDirection.LEFT, 1)
+                            onAccountConfigChange(accountConfig.copy(gemScanSequence = next.take(8)))
+                        },
+                        enabled = accountConfig.gemScanSequence.size < 8,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Добавить направление")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Задержка после свайпа: ${accountConfig.gemScanPauseMs} мс",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Slider(
+                        value = accountConfig.gemScanPauseMs.coerceIn(700L, 8000L).toFloat(),
+                        onValueChange = { raw ->
+                            onAccountConfigChange(accountConfig.copy(gemScanPauseMs = raw.toLong()))
+                        },
+                        valueRange = 700f..8000f
+                    )
+                    Text(
+                        "Один проход ограничен 32 свайпами. После отправки марша бот отдаляет карту и запускает следующий проход.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.Gray
                     )
@@ -350,7 +469,7 @@ fun MainScreen(
                         color = Color.Gray
                     )
                     Text(
-                        "Текущая сборка только анализирует кадр и состояние маршей. Управление касаниями ещё отключено.",
+                        "При включённом автоматическом режиме бот обрабатывает Gem-z-out и Gem-zoom, открывает карточку залежи, нажимает «Сбор» и отправляет доступный марш.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFFFCC80)
                     )
