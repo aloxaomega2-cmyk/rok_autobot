@@ -246,36 +246,37 @@ class GameModuleExecutor(
                 )
             }
 
-            // Resume an open resource card left by an earlier OCR retry.
+            // Detect a resource card even if the city button remains visible behind it.
+            // Its presence takes precedence over the underlying map detections.
+            val titleText = vision.readTextInRoi(frame, Rect(650, 120, 1500, 370))
+            val titleNormalized = titleText.lowercase()
+                .replace(Regex("""[^\p{L}\p{N}]"""), "")
+            val gemCardOpen = titleNormalized.contains("залеж") ||
+                titleNormalized.contains("самоцвет")
+            if (gemCardOpen) {
+                onLog("Обнаружена открытая карточка залежи; продолжаю прерванный сбор")
+                val gatherLabel = tapGatherButton(a11y, onLog)
+                    ?: return TaskOutcome.RetryLater(
+                        1_500L,
+                        "Карточка залежи остаётся открытой; повторю OCR без выхода из игры"
+                    )
+                onLog("Нажата кнопка «$gatherLabel» после восстановления карточки")
+                val resumePlan = GemFieldAnalyzer.plan(
+                    snapshot,
+                    config.totalMarchSlots,
+                    config.maxGemGatherMarches,
+                    resourceCardOpen = true
+                )
+                onLog("Продолжаю отправку отряда: ${resumePlan.nextStep.title}")
+                return continueAfterGather(
+                    a11y = a11y,
+                    snapshot = snapshot,
+                    plan = resumePlan,
+                    onLog = onLog,
+                    targetSpot = null
+                )
+            }
             if (snapshot.cityButtonCount == 0) {
-                val titleText = vision.readTextInRoi(frame, Rect(650, 120, 1500, 370))
-                val titleNormalized = titleText.lowercase()
-                    .replace(Regex("""[^\p{L}\p{N}]"""), "")
-                val gemCardOpen = titleNormalized.contains("залеж") ||
-                    titleNormalized.contains("самоцвет")
-                if (gemCardOpen) {
-                    onLog("Обнаружена открытая карточка залежи; продолжаю прерванный сбор")
-                    val gatherLabel = tapGatherButton(a11y, onLog)
-                        ?: return TaskOutcome.RetryLater(
-                            1_500L,
-                            "Карточка залежи остаётся открытой; повторю OCR без выхода из игры"
-                        )
-                    onLog("Нажата кнопка «$gatherLabel» после восстановления карточки")
-                    val resumePlan = GemFieldAnalyzer.plan(
-                        snapshot,
-                        config.totalMarchSlots,
-                        config.maxGemGatherMarches,
-                        resourceCardOpen = true
-                    )
-                    onLog("Продолжаю отправку отряда: ${resumePlan.nextStep.title}")
-                    return continueAfterGather(
-                        a11y = a11y,
-                        snapshot = snapshot,
-                        plan = resumePlan,
-                        onLog = onLog,
-                        targetSpot = null
-                    )
-                }
                 return TaskOutcome.RetryLater(1_500L, "Ожидаю мировую карту или открытую карточку залежи")
             }
 
