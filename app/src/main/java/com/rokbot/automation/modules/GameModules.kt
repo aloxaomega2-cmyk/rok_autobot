@@ -26,6 +26,7 @@ class GameModuleExecutor(
     )
 
     private val recentlyDispatchedGems = mutableListOf<DispatchedGemSpot>()
+    private var wideMapScaleRequested = false
     companion object {
         private val ROI_ACADEMY_TITLE = Rect(820, 90, 1580, 190)
         private val ROI_TRAINING_HEADER = Rect(780, 85, 1620, 185)
@@ -279,6 +280,46 @@ class GameModuleExecutor(
         val maxSwipesPerPass = 32
         var completedSwipes = 0
         onLog("Маршрут сканирования: ${route.size} шагов; пауза ${pauseMs} мс")
+
+        // Normalize the starting view once per service lifetime. If close-scale
+        // gem markers remain after the pinch, try up to two additional pinches.
+        if (!wideMapScaleRequested) {
+            onLog("Подготавливаю дальний масштаб карты перед первым маршрутом")
+            if (!a11y.humanPinchZoomOut()) {
+                return TaskOutcome.FatalError("Не удалось отдалить карту перед сканированием")
+            }
+            delay(700L)
+            var wideScaleObserved = false
+            for (attempt in 0..2) {
+                val scaleFrame = capture.captureSingleFrame()
+                    ?: return TaskOutcome.RetryLater(8_000L, "Не удалось проверить масштаб карты")
+                val scaleSnapshot = try {
+                    GemFieldAnalyzer.analyze(
+                        vision.detectObjects(scaleFrame, confidenceThreshold = 0.25f)
+                    )
+                } finally {
+                    scaleFrame.recycle()
+                }
+                if (scaleSnapshot.cityButtonCount == 0) {
+                    return TaskOutcome.RetryLater(15_000L, "После отдаления не подтверждена мировая карта")
+                }
+                if (scaleSnapshot.distantGems.isNotEmpty() || scaleSnapshot.zoomedGems.isEmpty()) {
+                    wideScaleObserved = true
+                    break
+                }
+                if (attempt < 2) {
+                    onLog("На экране ещё ближние маркеры; повторяю отдаление карты")
+                    if (!a11y.humanPinchZoomOut()) {
+                        return TaskOutcome.FatalError("Повторное отдаление карты не выполнено")
+                    }
+                    delay(700L)
+                }
+            }
+            wideMapScaleRequested = true
+            if (!wideScaleObserved) {
+                onLog("Масштаб не удалось подтвердить по маркерам, продолжаю только после ограниченных жестов отдаления")
+            }
+        }
 
         for ((stepIndex, step) in route.withIndex()) {
             for (swipeIndex in 0 until step.count.coerceIn(1, 10)) {
@@ -537,27 +578,39 @@ class GameModuleExecutor(
             onLog("Предупреждение: отряд отправлен, но жест отдаления карты не выполнился")
             return TaskOutcome.Success
         }
+        wideMapScaleRequested = true
         delay(750L)
-        val zoomCheckFrame = capture.captureSingleFrame()
-        if (zoomCheckFrame != null) {
-            try {
-                val zoomCheck = GemFieldAnalyzer.analyze(
+        var zoomCheckCompleted = false
+        for (attempt in 0..1) {
+            val zoomCheckFrame = capture.captureSingleFrame() ?: break
+            val zoomCheck = try {
+                GemFieldAnalyzer.analyze(
                     vision.detectObjects(zoomCheckFrame, confidenceThreshold = 0.25f)
                 )
-                onLog(
-                    "Масштаб после отправки: Gem-z-out ${zoomCheck.distantGems.size}, " +
-                        "Gem-zoom ${zoomCheck.zoomedGems.size}"
-                )
-                if (zoomCheck.cityButtonCount == 0) {
-                    return TaskOutcome.FatalError(
-                        "Отряд отправлен, но после отдаления не подтверждена мировая карта"
-                    )
-                }
             } finally {
                 zoomCheckFrame.recycle()
             }
-        } else {
-            onLog("Отряд отправлен; кадр проверки масштаба недоступен")
+            if (zoomCheck.cityButtonCount == 0) {
+                return TaskOutcome.FatalError(
+                    "Отряд отправлен, но после отдаления не подтверждена мировая карта"
+                )
+            }
+            onLog(
+                "Масштаб после отправки: Gem-z-out ${zoomCheck.distantGems.size}, " +
+                    "Gem-zoom ${zoomCheck.zoomedGems.size}"
+            )
+            if (zoomCheck.distantGems.isNotEmpty() || zoomCheck.zoomedGems.isEmpty()) {
+                zoomCheckCompleted = true
+                break
+            }
+            if (attempt == 0) {
+                onLog("Карта всё ещё показывает Gem-zoom; выполняю ещё один жест отдаления")
+                if (!a11y.humanPinchZoomOut()) break
+                delay(750L)
+            }
+        }
+        if (!zoomCheckCompleted) {
+            onLog("Предупреждение: дальний масштаб не удалось однозначно подтвердить, но отправка марша уже завершена")
         }
 
         onLog("Цикл гемосбора завершён; следующий проход начнётся с дальнего масштаба")
